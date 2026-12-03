@@ -24,7 +24,7 @@
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
 
-    <link href="./css/style.css?v=20261203-30" rel="stylesheet">
+    <link href="./css/style.css?v=20261203-32" rel="stylesheet">
 </head>
 <body>
 <div id="app" v-cloak>
@@ -81,8 +81,10 @@
                     <span class="dot"></span>{{ backendConnected ? 'Đã kết nối' : 'Mất kết nối' }}
                 </span>
                 <div class="dropdown">
-                    <button class="btn btn-light border btn-sm rounded-3" data-bs-toggle="dropdown" title="Tùy chọn dữ liệu">
-                        <span class="user-initial">{{ (authUser.displayName || authUser.username || '?').trim().charAt(0).toUpperCase() }}</span><i class="bi bi-three-dots-vertical"></i>
+                    <button class="btn btn-light border btn-sm rounded-3 user-hello" data-bs-toggle="dropdown" title="Tài khoản & tùy chọn">
+                        <span class="user-initial">{{ (authUser.displayName || authUser.username || '?').trim().charAt(0).toUpperCase() }}</span>
+                        <span class="hello-text"><small>Xin chào,</small><b>{{ authUser.displayName || authUser.username }}</b></span>
+                        <i class="bi bi-three-dots-vertical"></i>
                     </button>
                     <ul class="dropdown-menu dropdown-menu-end shadow-sm border-0 rounded-3 small">
                         <li class="px-3 pt-1 pb-2">
@@ -106,13 +108,8 @@
                             </button>
                         </li>
                         <li>
-                            <button class="dropdown-item" @click="exportCSV">
-                                <i class="bi bi-file-earmark-spreadsheet text-success me-2"></i> Xuất file CSV lương tháng
-                            </button>
-                        </li>
-                        <li>
-                            <button class="dropdown-item" @click="openDupModal">
-                                <i class="bi bi-copy text-primary me-2"></i> Nhân bản lịch 1 tuần trong tháng
+                            <button class="dropdown-item" @click="exportPayrollPDF">
+                                <i class="bi bi-file-earmark-pdf text-danger me-2"></i> Xuất file PDF lương tháng {{ monthLabel }}
                             </button>
                         </li>
                         <li v-if="isSmallScreen">
@@ -122,11 +119,6 @@
                             </button>
                         </li>
                         <li><hr class="dropdown-divider"></li>
-                        <li>
-                            <button class="dropdown-item" @click="loadAllData">
-                                <i class="bi bi-arrow-clockwise me-2"></i> Tải lại dữ liệu từ MongoDB
-                            </button>
-                        </li>
                         <li>
                             <button class="dropdown-item text-danger" @click="logout">
                                 <i class="bi bi-box-arrow-right me-2"></i> Đăng xuất
@@ -2344,7 +2336,7 @@
                     <label class="form-label small fw-semibold mb-1">Nhận những thông báo nào</label>
                     <label class="notify-opt">
                         <input type="checkbox" class="form-check-input" v-model="pushUi.settings.morning" @change="pushUi.devices && saveNotifySettings()">
-                        <div><strong>5h sáng: lịch dạy hôm nay</strong><span>Các ca trong ngày, giờ, sân/bể, tiền dự kiến; nhắc ca cũ chưa chấm công</span></div>
+                        <div><strong>5h sáng: lịch dạy hôm nay</strong><span>Các ca trong ngày (giờ · Job · sân); nhắc ca cũ chưa chấm công. Ngày không có ca thì không báo.</span></div>
                     </label>
                     <label class="notify-opt">
                         <input type="checkbox" class="form-check-input" v-model="pushUi.settings.beforeShift" @change="pushUi.devices && saveNotifySettings()">
@@ -2358,7 +2350,7 @@
                                     <option :value="90">1 tiếng 30</option>
                                     <option :value="120">2 tiếng</option>
                                 </select>
-                                kèm giờ, sân và ca tiếp theo
+                                kèm giờ và sân
                             </span>
                         </div>
                     </label>
@@ -2579,8 +2571,8 @@
 <!-- Vue 3 -->
 <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
 <!-- App -->
-<script src="./js/config.js?v=20261203-30"></script>
-<script src="./js/services/api.js?v=20261203-30"></script>
-<script src="./js/app.js?v=20261203-30"></script>
+<script src="./js/config.js?v=20261203-32"></script>
+<script src="./js/services/api.js?v=20261203-32"></script>
+<script src="./js/app.js?v=20261203-32"></script>
 </body>
 </html>

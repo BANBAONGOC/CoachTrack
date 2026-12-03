@@ -2231,6 +2231,216 @@ const app = createApp({
       this.notify(`Đã nhân bản ${res.insertedCount} ca sang tuần mới!`);
     },
 
+    // ===================== XUẤT PDF LƯƠNG THÁNG =====================
+    // Tải thư viện html2pdf khi cần (không làm chậm lúc mở app)
+    loadHtml2Pdf() {
+      if (window.html2pdf) return Promise.resolve(window.html2pdf);
+      if (this._html2pdfLoading) return this._html2pdfLoading;
+      this._html2pdfLoading = new Promise((resolve, reject) => {
+        const s = document.createElement('script');
+        s.src = 'https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js';
+        s.onload = () => resolve(window.html2pdf);
+        s.onerror = () => { this._html2pdfLoading = null; reject(new Error('Không tải được công cụ tạo PDF, kiểm tra mạng rồi thử lại')); };
+        document.head.appendChild(s);
+      });
+      return this._html2pdfLoading;
+    },
+
+    // Số liệu bảng lương của tháng đang xem
+    buildPayrollReport() {
+      const esc = v => String(v ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+      const hoursOf = c => { const r = parseVietnameseTimeRange(c.displayText); return r ? (r.endMins - r.startMins) / 60 : 1.5; };
+      const priceOf = c => (c.price > 0 ? c.price : (this.jobMap[c.jobCode]?.defaultPrice || 0));
+      const cells = this.monthlyCells.filter(c => this.jobMap[c.jobCode]);
+      const done = cells.filter(c => c.status === 'DONE')
+        .sort((a, b) => a.date.localeCompare(b.date) || this.cellSortKey(a) - this.cellSortKey(b));
+      const rowsByJob = {};
+      (this.payroll.rows || []).forEach(r => { rowsByJob[r.jobCode] = r; });
+
+      const jobs = this.jobs.map(j => {
+        const jc = cells.filter(c => c.jobCode === j.code);
+        const jd = jc.filter(c => c.status === 'DONE');
+        const pr = rowsByJob[j.code] || {};
+        const earned = jd.reduce((s, c) => s + priceOf(c), 0);
+        const received = pr.receivedThisMonth || 0;
+        let status;
+        if (pr.stage === 'PAID') status = { text: 'Đã thanh toán', cls: 'ok' };
+        else if (pr.stage === 'PARTIAL') status = { text: 'Đã nhận 1 phần', cls: 'warn' };
+        else if (pr.stage === 'PENDING') status = { text: 'Chờ thanh toán', cls: 'bad' };
+        else if (j.paymentType === 'PREPAID') status = { text: 'Trả trước (gói)', cls: 'muted' };
+        else status = { text: earned > 0 ? 'Chưa chốt' : '—', cls: 'muted' };
+        return {
+          name: j.name, color: j.colorHex, type: j.paymentType === 'PREPAID' ? 'Trả trước' : 'Trả sau',
+          price: j.defaultPrice, done: jd.length, hours: jd.reduce((s, c) => s + hoursOf(c), 0),
+          off: jc.filter(c => c.status === 'OFF').length, swapped: jc.filter(c => c.status === 'SWAPPED').length,
+          earned, amount: pr.stage && pr.stage !== 'OPEN' ? pr.closedAmount : earned, received, status
+        };
+      }).filter(j => j.done || j.off || j.swapped || j.received);
+
+      const total = jobs.reduce((t, j) => {
+        t.done += j.done; t.hours += j.hours; t.off += j.off; t.swapped += j.swapped;
+        t.earned += j.earned; t.amount += j.amount; t.received += j.received; return t;
+      }, { done: 0, hours: 0, off: 0, swapped: 0, earned: 0, amount: 0, received: 0 });
+      // Còn chờ nhận: chỉ Job trả sau (Job trả trước đã thu tiền gói từ trước)
+      total.remaining = jobs.reduce((t, j) => t + (j.type === 'Trả sau' ? Math.max(0, j.amount - j.received) : 0), 0);
+      const payments = (this.payroll.payments || []).slice().sort((a, b) => a.date.localeCompare(b.date));
+      const swappedList = cells.filter(c => c.status === 'SWAPPED' || c.status === 'OFF')
+        .sort((a, b) => a.date.localeCompare(b.date));
+      return { esc, hoursOf, priceOf, done, jobs, total, payments, swappedList };
+    },
+
+    buildPayrollPdfHtml() {
+      const { esc, hoursOf, priceOf, done, jobs, total, payments, swappedList } = this.buildPayrollReport();
+      const m = v => esc(this.formatMoney(v));
+      const h = v => (Math.round(v * 10) / 10).toString().replace('.', ',');
+      const dow = d => { const [y, mo, da] = d.split('-').map(Number); return this.shortDow(new Date(y, mo - 1, da).getDay()); };
+      const now = new Date();
+      const exportedAt = `${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear()} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+      const name = esc(this.authUser?.displayName || this.authUser?.username || '');
+      const dot = c => `<span class="dot" style="background:${esc(c)}"></span>`;
+
+      const jobRows = jobs.map(j => `
+        <tr>
+          <td class="l">${dot(j.color)}<b>${esc(j.name)}</b><div class="sub">${j.type} · ${m(j.price)}/buổi</div></td>
+          <td>${j.done}</td><td>${h(j.hours)}</td><td>${j.off || '–'}</td><td>${j.swapped || '–'}</td>
+          <td class="money">${m(j.amount)}</td><td class="money">${m(j.received)}</td>
+          <td><span class="tag ${j.status.cls}">${esc(j.status.text)}</span></td>
+        </tr>`).join('') || `<tr><td colspan="8" class="empty">Chưa có buổi dạy nào trong tháng</td></tr>`;
+
+      const detailRows = done.map((c, i) => {
+        const j = this.jobMap[c.jobCode];
+        return `<tr>
+          <td>${i + 1}</td><td class="l">${dow(c.date)}, ${esc(this.formatDate(c.date).slice(0, 5))}</td>
+          <td class="l">${esc(c.displayText || '—')}</td>
+          <td class="l">${dot(j.colorHex)}${esc(j.name)}</td>
+          <td class="l">${esc(c.venue || '—')}</td>
+          <td>${h(hoursOf(c))}</td><td class="money">${m(priceOf(c))}</td>
+        </tr>`;
+      }).join('') || `<tr><td colspan="7" class="empty">Chưa có buổi nào được chấm "Đã dạy"</td></tr>`;
+
+      const payRows = payments.map(p => `<tr>
+          <td class="l">${esc(this.formatDate(p.date))}</td>
+          <td class="l">${dot(this.jobMap[p.jobCode]?.colorHex || '#64748b')}${esc(this.getJobName(p.jobCode))}${p.sessions ? ` <span class="sub">(gói ${p.sessions} buổi)</span>` : ''}</td>
+          <td class="l">${p.method === 'CASH' ? 'Tiền mặt' : 'Chuyển khoản'}</td>
+          <td class="l sub">${esc(p.note || '')}</td>
+          <td class="money">${m(p.amount)}</td>
+        </tr>`).join('');
+
+      const swapRows = swappedList.map(c => `<tr>
+          <td class="l">${dow(c.date)}, ${esc(this.formatDate(c.date).slice(0, 5))}</td>
+          <td class="l">${esc(c.displayText || '—')}</td>
+          <td class="l">${esc(this.getJobName(c.jobCode))}</td>
+          <td class="l">${c.status === 'OFF' ? 'Nghỉ' : 'Đổi cho ' + esc(c.substituteName || 'thầy khác')}</td>
+        </tr>`).join('');
+
+      return `
+<div class="pdf">
+<style>
+  .pdf { width: 740px; padding: 4px 2px; font-family: Inter, 'Segoe UI', Arial, sans-serif; color: #0f172a; font-size: 11.5px; line-height: 1.45; background: #fff; }
+  .pdf * { box-sizing: border-box; }
+  .pdf .head { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 3px solid #2563eb; padding-bottom: 12px; margin-bottom: 14px; }
+  .pdf .brand { display: flex; gap: 10px; align-items: center; }
+  .pdf .logo { width: 40px; height: 40px; }
+  .pdf h1 { font-size: 21px; margin: 0; font-weight: 800; letter-spacing: -.2px; }
+  .pdf .brand-sub { color: #64748b; font-size: 11px; }
+  .pdf .meta { text-align: right; color: #475569; font-size: 11px; }
+  .pdf .meta b { color: #0f172a; font-size: 13px; }
+  .pdf .kpis { display: flex; gap: 8px; margin-bottom: 16px; }
+  .pdf .kpi { flex: 1; border: 1px solid #e2e8f0; border-radius: 10px; padding: 9px 11px; }
+  .pdf .kpi span { display: block; font-size: 9.5px; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: .3px; }
+  .pdf .kpi b { display: block; font-size: 16px; font-weight: 800; margin-top: 2px; white-space: nowrap; }
+  .pdf .kpi.main { background: #eff6ff; border-color: #bfdbfe; } .pdf .kpi.main b { color: #1d4ed8; }
+  .pdf .kpi.recv b { color: #047857; } .pdf .kpi.left b { color: #b45309; }
+  .pdf h2 { font-size: 13px; font-weight: 800; margin: 18px 0 7px; display: flex; align-items: center; gap: 6px; }
+  .pdf h2::before { content: ''; width: 4px; height: 14px; background: #2563eb; border-radius: 2px; display: inline-block; }
+  .pdf table { width: 100%; border-collapse: collapse; }
+  .pdf th { background: #f1f5f9; color: #475569; font-size: 9.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .3px; padding: 7px 6px; text-align: right; border-bottom: 1px solid #cbd5e1; }
+  .pdf th.l, .pdf td.l { text-align: left; }
+  .pdf td { padding: 6px 6px; border-bottom: 1px solid #e9eef5; text-align: right; vertical-align: top; }
+  .pdf tbody tr:nth-child(even) td { background: #fafbfd; }
+  .pdf tr { page-break-inside: avoid; }
+  .pdf tfoot td { font-weight: 800; border-top: 2px solid #0f172a; border-bottom: 0; background: #fff !important; padding-top: 8px; }
+  .pdf .money { white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .pdf .sub { color: #64748b; font-size: 10px; font-weight: 400; }
+  .pdf .dot { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; vertical-align: 1px; }
+  .pdf .tag { display: inline-block; padding: 2px 7px; border-radius: 6px; font-size: 9.5px; font-weight: 700; white-space: nowrap; }
+  .pdf .tag.ok { background: #dcfce7; color: #15803d; } .pdf .tag.warn { background: #fef3c7; color: #92400e; }
+  .pdf .tag.bad { background: #fee2e2; color: #b91c1c; } .pdf .tag.muted { background: #f1f5f9; color: #64748b; }
+  .pdf .empty { text-align: center; color: #94a3b8; padding: 14px; }
+  .pdf .foot { margin-top: 22px; padding-top: 10px; border-top: 1px solid #e2e8f0; color: #94a3b8; font-size: 9.5px; display: flex; justify-content: space-between; }
+</style>
+  <div class="head">
+    <div class="brand">
+      <svg class="logo" viewBox="0 0 64 64"><defs><linearGradient id="pdfbg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3b82f6"/><stop offset="1" stop-color="#1d4ed8"/></linearGradient></defs><rect width="64" height="64" rx="15" fill="url(#pdfbg)"/><rect x="13" y="16" width="38" height="34" rx="7" fill="#fff"/><rect x="13" y="16" width="38" height="10" rx="7" fill="#dbeafe"/><rect x="13" y="21" width="38" height="5" fill="#dbeafe"/><path d="M22 12v8M42 12v8" stroke="#fff" stroke-width="4" stroke-linecap="round"/><path d="M22.5 37.5l6 6 13-13" fill="none" stroke="#16a34a" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <div><h1>Bảng lương tháng ${esc(this.monthLabel)}</h1><div class="brand-sub">Lịch Dạy &amp; Chấm Công Cá Nhân</div></div>
+    </div>
+    <div class="meta">Huấn luyện viên<br><b>${name}</b><br>Xuất ngày ${exportedAt}</div>
+  </div>
+
+  <div class="kpis">
+    <div class="kpi"><span>Buổi đã dạy</span><b>${total.done} buổi</b></div>
+    <div class="kpi"><span>Giờ dạy</span><b>${h(total.hours)} giờ</b></div>
+    <div class="kpi main"><span>Tổng lương</span><b>${m(total.amount)}</b></div>
+    <div class="kpi recv"><span>Đã nhận</span><b>${m(total.received)}</b></div>
+    <div class="kpi left"><span>Còn chờ nhận</span><b>${m(total.remaining)}</b></div>
+  </div>
+
+  <h2>Tổng hợp theo Job</h2>
+  <table>
+    <thead><tr><th class="l">Job</th><th>Buổi</th><th>Giờ</th><th>Nghỉ</th><th>Đổi thầy</th><th>Thành tiền</th><th>Đã nhận</th><th>Trạng thái</th></tr></thead>
+    <tbody>${jobRows}</tbody>
+    <tfoot><tr><td class="l">Tổng cộng</td><td>${total.done}</td><td>${h(total.hours)}</td><td>${total.off || '–'}</td><td>${total.swapped || '–'}</td><td class="money">${m(total.amount)}</td><td class="money">${m(total.received)}</td><td></td></tr></tfoot>
+  </table>
+
+  <h2>Chi tiết các buổi đã dạy</h2>
+  <table>
+    <thead><tr><th>#</th><th class="l">Ngày</th><th class="l">Giờ</th><th class="l">Job</th><th class="l">Sân / Bể</th><th>Giờ dạy</th><th>Đơn giá</th></tr></thead>
+    <tbody>${detailRows}</tbody>
+    ${done.length ? `<tfoot><tr><td></td><td class="l" colspan="4">${done.length} buổi</td><td>${h(total.hours)}</td><td class="money">${m(total.earned)}</td></tr></tfoot>` : ''}
+  </table>
+
+  ${swapRows ? `<h2>Ca nghỉ / đổi cho thầy khác (không tính lương)</h2>
+  <table><thead><tr><th class="l">Ngày</th><th class="l">Giờ</th><th class="l">Job</th><th class="l">Ghi chú</th></tr></thead><tbody>${swapRows}</tbody></table>` : ''}
+
+  ${payRows ? `<h2>Lịch sử nhận tiền</h2>
+  <table><thead><tr><th class="l">Ngày nhận</th><th class="l">Job</th><th class="l">Hình thức</th><th class="l">Ghi chú</th><th>Số tiền</th></tr></thead>
+  <tbody>${payRows}</tbody>
+  <tfoot><tr><td class="l" colspan="4">Tổng đã nhận</td><td class="money">${m(total.received)}</td></tr></tfoot></table>` : ''}
+
+  <div class="foot"><span>Thành tiền = số buổi đã dạy × đơn giá (Job đã chốt công lấy theo số tiền chốt).</span><span>CoachTracker · ${esc(this.monthLabel)}</span></div>
+</div>`;
+    },
+
+    async exportPayrollPDF() {
+      if (!this.monthlyCells.some(c => c.status === 'DONE') && !(this.payroll.payments || []).length) {
+        this.notify(`Tháng ${this.monthLabel} chưa có buổi dạy nào để xuất`, true);
+        return;
+      }
+      this.notify('Đang tạo file PDF…');
+      try {
+        const html2pdf = await this.loadHtml2Pdf();
+        const holder = document.createElement('div');
+        holder.style.cssText = 'position:fixed;left:-10000px;top:0;background:#fff;';
+        holder.innerHTML = this.buildPayrollPdfHtml();
+        document.body.appendChild(holder);
+        try {
+          await html2pdf().set({
+            margin: [10, 10, 12, 10],
+            filename: `Bang_luong_thang_${String(this.selectedMonth).padStart(2, '0')}_${this.selectedYear}.pdf`,
+            image: { type: 'jpeg', quality: 0.96 },
+            html2canvas: { scale: 2, backgroundColor: '#ffffff', windowWidth: 760 },
+            jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
+            pagebreak: { mode: ['css', 'legacy'], avoid: ['tr', '.kpis', 'h2'] }
+          }).from(holder.firstElementChild).save();
+          this.notify('Đã tải file PDF lương tháng ' + this.monthLabel);
+        } finally {
+          holder.remove();
+        }
+      } catch (err) {
+        this.showError(err);
+      }
+    },
+
     // ---- Xuất CSV bảng lương ----
     exportCSV() {
       if (this.payrollRows.length === 0) {
