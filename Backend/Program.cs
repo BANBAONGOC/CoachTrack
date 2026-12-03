@@ -91,6 +91,10 @@ builder.Services.AddScoped<IStatsService, StatsService>();
 builder.Services.AddSingleton<PushService>();
 builder.Services.AddHostedService<PushWorker>();
 
+// Giữ server Render gói Free không ngủ: tự gọi chính nó mỗi 12 phút (KeepAlive:IntervalMinutes)
+builder.Services.AddHttpClient("keepalive");
+builder.Services.AddHostedService<KeepAliveWorker>();
+
 // 3. Mở CORS toàn bộ để Frontend chạy qua Live Server (cổng 5500) gọi sang cổng 5000 thoải mái
 builder.Services.AddCors(options =>
 {
