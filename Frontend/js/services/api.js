@@ -164,6 +164,14 @@ const ApiClient = {
   },
 
   // ===================== CHỐT CÔNG & THU TIỀN =====================
+  // ---- Thông báo về điện thoại ----
+  getPushPublicKey() { return apiRequest('/push/public-key'); },
+  getPushStatus() { return apiRequest('/push/status'); },
+  pushSubscribe(sub) { return apiRequest('/push/subscribe', { method: 'POST', body: sub }); },
+  pushUnsubscribe(endpoint) { return apiRequest('/push/unsubscribe', { method: 'POST', body: { endpoint } }); },
+  savePushSettings(settings) { return apiRequest('/push/settings', { method: 'PUT', body: settings }); },
+  testPush() { return apiRequest('/push/test', { method: 'POST' }); },
+
   // Thống kê 12 tháng của 1 năm
   getStats(year) {
     return apiRequest(`/stats?year=${encodeURIComponent(year)}`);

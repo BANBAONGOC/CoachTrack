@@ -2372,3 +2372,27 @@ html.auth-lock body {
     .chart-box.chart-tall { height: 240px; }
     .quarter-grid { grid-template-columns: 1fr 1fr; }
 }
+
+/* ===================== THÔNG BÁO ===================== */
+.notify-card {
+    display: flex; align-items: center; gap: 10px; background: #eff6ff; border: 1px solid #bfdbfe;
+    border-radius: 14px; padding: 10px 12px; margin-bottom: 12px;
+}
+.notify-card > i { color: #2563eb; font-size: 1.2rem; }
+.notify-card strong { display: block; font-size: .88rem; color: #0f172a; }
+.notify-card span { font-size: .74rem; color: #475569; }
+.notify-status { display: flex; align-items: center; gap: 10px; border-radius: 12px; padding: 10px 12px; }
+.notify-status i { font-size: 1.3rem; }
+.notify-status strong { display: block; font-size: .9rem; }
+.notify-status span { font-size: .74rem; color: #64748b; }
+.notify-status.on { background: #f0fdf4; border: 1px solid #bbf7d0; }
+.notify-status.on i, .notify-status.on strong { color: #15803d; }
+.notify-status.off { background: #f8fafc; border: 1px solid #e2e8f0; }
+.notify-status.off i { color: #94a3b8; }
+.notify-opt {
+    display: flex; gap: 10px; align-items: flex-start; border: 1px solid #e2e8f0; border-radius: 12px;
+    padding: 10px 12px; margin-bottom: 8px; cursor: pointer;
+}
+.notify-opt .form-check-input { margin-top: 3px; flex: 0 0 auto; }
+.notify-opt strong { display: block; font-size: .88rem; color: #0f172a; }
+.notify-opt span { font-size: .76rem; color: #64748b; }

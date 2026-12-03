@@ -38,4 +38,8 @@ public class MongoDbContext
     public IMongoCollection<Payment> Payments => _database.GetCollection<Payment>("Payments");
     public IMongoCollection<JobClosing> JobClosings => _database.GetCollection<JobClosing>("JobClosings");
     public IMongoCollection<MonthClosing> MonthClosings => _database.GetCollection<MonthClosing>("MonthClosings");
+    public IMongoCollection<PushDevice> PushDevices => _database.GetCollection<PushDevice>("PushDevices");
+    public IMongoCollection<PushSettings> PushSettings => _database.GetCollection<PushSettings>("PushSettings");
+    public IMongoCollection<NotificationLog> NotificationLogs => _database.GetCollection<NotificationLog>("NotificationLogs");
+    public IMongoCollection<AppConfig> AppConfigs => _database.GetCollection<AppConfig>("AppConfigs");
 }

@@ -100,6 +100,25 @@ public static class MongoDbInitializer
             // Thường do dữ liệu cũ đang bị trùng khóa — app vẫn chạy được, chỉ thiếu index
             logger.LogWarning(ex, "Không tạo được index MongoDB (có thể dữ liệu cũ bị trùng).");
         }
+
+        // Thông báo đẩy: mỗi thiết bị 1 dòng; nhật ký đã gửi tự xóa sau 10 ngày
+        try
+        {
+            await context.PushDevices.Indexes.CreateManyAsync(new[]
+            {
+                new CreateIndexModel<PushDevice>(Builders<PushDevice>.IndexKeys.Ascending(d => d.Endpoint),
+                    new CreateIndexOptions { Unique = true, Name = "ux_push_endpoint" }),
+                new CreateIndexModel<PushDevice>(Builders<PushDevice>.IndexKeys.Ascending(d => d.UserId),
+                    new CreateIndexOptions { Name = "ix_push_user" })
+            });
+            await context.NotificationLogs.Indexes.CreateOneAsync(new CreateIndexModel<NotificationLog>(
+                Builders<NotificationLog>.IndexKeys.Ascending(l => l.CreatedAt),
+                new CreateIndexOptions { ExpireAfter = TimeSpan.FromDays(10), Name = "ttl_notification_log" }));
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Không tạo được index cho phần thông báo.");
+        }
     }
 
     private static async Task DropIndexIfExists<T>(IMongoCollection<T> collection, string name, ILogger logger)

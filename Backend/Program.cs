@@ -87,6 +87,10 @@ builder.Services.AddScoped<IMonthlyAttendanceService, MonthlyAttendanceService>(
 builder.Services.AddScoped<IPayrollService, PayrollService>();
 builder.Services.AddScoped<IStatsService, StatsService>();
 
+// Thông báo đẩy về điện thoại: 5h sáng + trước mỗi ca (chạy nền mỗi phút)
+builder.Services.AddSingleton<PushService>();
+builder.Services.AddHostedService<PushWorker>();
+
 // 3. Mở CORS toàn bộ để Frontend chạy qua Live Server (cổng 5500) gọi sang cổng 5000 thoải mái
 builder.Services.AddCors(options =>
 {

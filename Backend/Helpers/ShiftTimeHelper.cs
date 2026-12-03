@@ -30,6 +30,21 @@ public static class ShiftTimeHelper
         return day.AddHours(h).AddMinutes(min);
     }
 
+    /// <summary>Giờ bắt đầu ca (VD "17h-18h30" => ngày + 17:00). Không có giờ => hasTime = false.</summary>
+    public static DateTime GetStart(string date, string? displayText, out bool hasTime)
+    {
+        hasTime = false;
+        var day = DateTime.ParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture);
+        if (string.IsNullOrWhiteSpace(displayText)) return day;
+        var m = RangeRegex.Match(displayText);
+        if (!m.Success) return day;
+        int h = int.Parse(m.Groups[1].Value);
+        int min = string.IsNullOrEmpty(m.Groups[2].Value) ? 0 : int.Parse(m.Groups[2].Value);
+        if (h > 23 || min > 59) return day;
+        hasTime = true;
+        return day.AddHours(h).AddMinutes(min);
+    }
+
     /// <summary>Số giờ của ca từ chữ "17h-18h30"; không đọc được giờ thì tính 1,5 giờ.</summary>
     public static double DurationHours(string? displayText)
     {

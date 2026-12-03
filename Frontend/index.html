@@ -8,6 +8,12 @@
     <link rel="icon" type="image/svg+xml" href="./img/logo.svg">
     <link rel="apple-touch-icon" href="./img/apple-touch-icon.png">
     <meta name="theme-color" content="#2563eb">
+    <!-- Web app cài lên màn hình chính (để nhận thông báo như ứng dụng) -->
+    <link rel="manifest" href="./manifest.webmanifest">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="Chấm Công">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
 
     <!-- Google Fonts: Inter -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -18,7 +24,7 @@
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
 
-    <link href="./css/style.css?v=20261203-29" rel="stylesheet">
+    <link href="./css/style.css?v=20261203-30" rel="stylesheet">
 </head>
 <body>
 <div id="app" v-cloak>
@@ -92,6 +98,11 @@
                         <li>
                             <button class="dropdown-item" @click="openJobModal(null)">
                                 <i class="bi bi-briefcase text-primary me-2"></i> Thêm Job mới
+                            </button>
+                        </li>
+                        <li>
+                            <button class="dropdown-item" @click="openNotifyModal">
+                                <i class="bi bi-bell text-warning me-2"></i> Thông báo về điện thoại
                             </button>
                         </li>
                         <li>
@@ -1348,6 +1359,16 @@
                     <button class="m-today-btn" @click="mobileGoToday">Hôm nay</button>
                 </div>
 
+                <div v-if="pushUi.loaded && !pushUi.subscribed && !notifyCardHidden" class="notify-card">
+                    <i class="bi bi-bell-fill"></i>
+                    <div class="flex-grow-1">
+                        <strong>Bật thông báo nhắc lịch dạy</strong>
+                        <span>5h sáng báo lịch hôm nay · nhắc trước mỗi ca 1 tiếng</span>
+                    </div>
+                    <button class="btn btn-sm btn-primary rounded-3 fw-semibold" @click="openNotifyModal">Bật</button>
+                    <button class="btn-close btn-sm" @click="hideNotifyCard" title="Ẩn"></button>
+                </div>
+
                 <div class="m-seg">
                     <button :class="{ active: mMonthMode === 'day' }" @click="mMonthMode = 'day'"><i class="bi bi-list-ul"></i> Theo ngày</button>
                     <button :class="{ active: mMonthMode === 'grid' }" @click="mMonthMode = 'grid'"><i class="bi bi-calendar3"></i> Cả tháng</button>
@@ -2284,6 +2305,81 @@
         </div>
     </div>
 
+    <!-- =========================================================
+         MODAL: THÔNG BÁO VỀ ĐIỆN THOẠI
+    ========================================================= -->
+    <div v-if="pushUi.show" class="modal d-block app-modal" tabindex="-1" @click.self="pushUi.show = false">
+        <div class="modal-dialog modal-dialog-centered modal-sm">
+            <div class="modal-content border-0 rounded-4 shadow-lg">
+                <div class="modal-header border-bottom px-3 py-2">
+                    <h6 class="modal-title fw-bold"><i class="bi bi-bell-fill text-warning me-1"></i>Thông báo về điện thoại</h6>
+                    <button type="button" class="btn-close" @click="pushUi.show = false"></button>
+                </div>
+                <div class="modal-body p-3">
+                    <!-- Trạng thái máy này -->
+                    <div class="notify-status mb-3" :class="pushUi.subscribed ? 'on' : 'off'">
+                        <i class="bi" :class="pushUi.subscribed ? 'bi-check-circle-fill' : 'bi-bell-slash'"></i>
+                        <div>
+                            <strong>{{ pushUi.subscribed ? 'Máy này đang nhận thông báo' : 'Máy này chưa bật thông báo' }}</strong>
+                            <span>Tài khoản đang có {{ pushUi.devices }} thiết bị nhận thông báo</span>
+                        </div>
+                    </div>
+
+                    <!-- iPhone chưa mở từ màn hình chính -->
+                    <div v-if="pushUi.isIOS && !pushUi.standalone" class="alert alert-warning small py-2 px-2">
+                        <b>Trên iPhone</b> chỉ nhận được thông báo khi mở web từ <b>biểu tượng trên màn hình chính</b>:
+                        <ol class="mb-0 ps-3 mt-1">
+                            <li>Mở web bằng Safari, bấm nút <i class="bi bi-box-arrow-up"></i> Chia sẻ</li>
+                            <li>Chọn <b>Thêm vào MH chính</b> (bật "Mở dưới dạng ứng dụng web" nếu có)</li>
+                            <li>Mở app từ biểu tượng đó rồi vào lại đây bấm Bật</li>
+                        </ol>
+                    </div>
+                    <div v-else-if="!pushUi.supported" class="alert alert-secondary small py-2 px-2">
+                        Trình duyệt này không hỗ trợ thông báo đẩy. Hãy dùng Chrome / Safari bản mới.
+                    </div>
+                    <div v-else-if="pushUi.permission === 'denied'" class="alert alert-danger small py-2 px-2">
+                        Bạn đã chặn thông báo. Vào <b>Cài đặt điện thoại → Thông báo → Chấm Công</b> để cho phép lại, rồi bấm Bật.
+                    </div>
+
+                    <label class="form-label small fw-semibold mb-1">Nhận những thông báo nào</label>
+                    <label class="notify-opt">
+                        <input type="checkbox" class="form-check-input" v-model="pushUi.settings.morning" @change="pushUi.devices && saveNotifySettings()">
+                        <div><strong>5h sáng: lịch dạy hôm nay</strong><span>Các ca trong ngày, giờ, sân/bể, tiền dự kiến; nhắc ca cũ chưa chấm công</span></div>
+                    </label>
+                    <label class="notify-opt">
+                        <input type="checkbox" class="form-check-input" v-model="pushUi.settings.beforeShift" @change="pushUi.devices && saveNotifySettings()">
+                        <div>
+                            <strong>Nhắc trước mỗi ca</strong>
+                            <span>Báo trước
+                                <select class="form-select form-select-sm d-inline-block w-auto py-0 px-2 ms-1 me-1" v-model.number="pushUi.settings.beforeMinutes" @change="pushUi.devices && saveNotifySettings()" @click.stop>
+                                    <option :value="30">30 phút</option>
+                                    <option :value="45">45 phút</option>
+                                    <option :value="60">1 tiếng</option>
+                                    <option :value="90">1 tiếng 30</option>
+                                    <option :value="120">2 tiếng</option>
+                                </select>
+                                kèm giờ, sân và ca tiếp theo
+                            </span>
+                        </div>
+                    </label>
+
+                    <div class="d-flex flex-wrap gap-2 mt-3">
+                        <button v-if="!pushUi.subscribed" class="btn btn-primary btn-sm rounded-3 fw-bold flex-fill" :disabled="pushUi.busy" @click="enableNotify">
+                            <span v-if="pushUi.busy" class="spinner-border spinner-border-sm me-1"></span><i v-else class="bi bi-bell me-1"></i>Bật thông báo trên máy này
+                        </button>
+                        <template v-else>
+                            <button class="btn btn-outline-primary btn-sm rounded-3 fw-semibold flex-fill" :disabled="pushUi.busy" @click="testNotify">
+                                <i class="bi bi-send me-1"></i>Gửi thử
+                            </button>
+                            <button class="btn btn-outline-danger btn-sm rounded-3 fw-semibold" :disabled="pushUi.busy" @click="disableNotify">Tắt trên máy này</button>
+                        </template>
+                    </div>
+                    <p class="small text-muted mt-3 mb-0">Thông báo chỉ báo ca <b>chưa dạy</b> và ca có giờ rõ ràng (VD 17h-18h30). Ca đã báo nghỉ hoặc đổi cho thầy khác sẽ không nhắc.</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- MODAL TÀI KHOẢN -->
     <div v-if="accountModal.show" class="modal d-block app-modal" tabindex="-1">
         <div class="modal-dialog modal-dialog-centered">
@@ -2483,8 +2579,8 @@
 <!-- Vue 3 -->
 <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
 <!-- App -->
-<script src="./js/config.js?v=20261203-29"></script>
-<script src="./js/services/api.js?v=20261203-29"></script>
-<script src="./js/app.js?v=20261203-29"></script>
+<script src="./js/config.js?v=20261203-30"></script>
+<script src="./js/services/api.js?v=20261203-30"></script>
+<script src="./js/app.js?v=20261203-30"></script>
 </body>
 </html>

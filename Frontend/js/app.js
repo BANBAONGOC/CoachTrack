@@ -82,6 +82,24 @@ function rangesOverlap(a, b) {
   return a.startMins < b.endMins && b.startMins < a.endMins;
 }
 
+// Khóa VAPID dạng base64url -> Uint8Array (để đăng ký nhận thông báo)
+function urlBase64ToUint8Array(base64) {
+  const padding = '='.repeat((4 - (base64.length % 4)) % 4);
+  const raw = atob((base64 + padding).replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from([...raw].map(ch => ch.charCodeAt(0)));
+}
+
+// Đang mở từ biểu tượng trên màn hình chính (web app) hay trong trình duyệt
+function isStandaloneApp() {
+  return window.navigator.standalone === true
+    || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
+}
+
+function isIOSDevice() {
+  const ua = navigator.userAgent || '';
+  return /iPhone|iPad|iPod/.test(ua) || (ua.includes('Macintosh') && navigator.maxTouchPoints > 1);
+}
+
 function todayStr() {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -133,6 +151,15 @@ const app = createApp({
       payroll: { isClosed: false, closedAt: null, rows: [], payments: [], totalExpected: 0, totalReceived: 0, totalOutstanding: 0 },
       payrollShowAll: false,
       outstanding: { totalOutstanding: 0, items: [] },   // tháng trước chưa nhận tiền
+
+      // Thông báo về điện thoại
+      pushUi: {
+        show: false, busy: false, loaded: false,
+        supported: false, permission: 'default', subscribed: false,
+        isIOS: false, standalone: false, devices: 0,
+        settings: { morning: true, beforeShift: true, beforeMinutes: 60 }
+      },
+      notifyCardHidden: (() => { try { return localStorage.getItem('ct_notify_card') === '0'; } catch { return false; } })(),
 
       // Thống kê thu nhập
       stats: null,
@@ -581,7 +608,10 @@ const app = createApp({
     if (this.authUser) {
       await this.loadAllData();
       this.ensureMobileDateInMonth();
+      this.applyDeepLink();
+      this.refreshNotifyState();
     }
+    this.registerServiceWorker();
     this._clock = setInterval(() => { this.nowTick = Date.now(); }, 60 * 1000);
   },
 
@@ -634,6 +664,7 @@ const app = createApp({
         this.authForm = { username: '', password: '', password2: '', displayName: '', remember: f.remember };
         await this.loadAllData();
         this.ensureMobileDateInMonth();
+        this.refreshNotifyState();
         if (res.claimedRecords > 0) {
           this.notify(`Chào ${res.user.displayName}! Dữ liệu cũ đã được chuyển vào tài khoản của bạn.`);
         } else {
@@ -1624,6 +1655,146 @@ const app = createApp({
         return true;
       }
       return false;
+    },
+
+    // ===================== THÔNG BÁO VỀ ĐIỆN THOẠI =====================
+    async registerServiceWorker() {
+      if (!('serviceWorker' in navigator)) return null;
+      try {
+        return await navigator.serviceWorker.register('./sw.js');
+      } catch (err) {
+        console.warn('Không đăng ký được service worker', err);
+        return null;
+      }
+    },
+
+    // Mở từ thông báo: ?tab=monthly&date=2026-12-04
+    async applyDeepLink() {
+      const q = new URLSearchParams(window.location.search);
+      const tab = q.get('tab');
+      const date = q.get('date');
+      if (!tab) return;
+      if (['weekly', 'monthly', 'payroll', 'stats'].includes(tab)) this.activeTab = tab;
+      if (date && /^\d{4}-\d{2}-\d{2}$/.test(date)) {
+        const mk = date.slice(0, 7);
+        if (mk !== this.monthKey) { this.monthKey = mk; await this.refreshMonthly(); }
+        this.selectMobileDate(date);
+      }
+      history.replaceState(null, '', window.location.pathname);
+    },
+
+    // Thiết bị này có nhận được thông báo không, đã bật chưa
+    async refreshNotifyState() {
+      const n = this.pushUi;
+      n.isIOS = isIOSDevice();
+      n.standalone = isStandaloneApp();
+      n.supported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+      n.permission = n.supported ? Notification.permission : 'unsupported';
+      n.subscribed = false;
+      if (n.supported) {
+        try {
+          const reg = await navigator.serviceWorker.getRegistration();
+          const sub = reg ? await reg.pushManager.getSubscription() : null;
+          n.subscribed = !!sub && n.permission === 'granted';
+        } catch { /* bỏ qua */ }
+      }
+      try {
+        const st = await ApiClient.getPushStatus();
+        n.devices = st.devices;
+        n.settings = { morning: st.settings.morning, beforeShift: st.settings.beforeShift, beforeMinutes: st.settings.beforeMinutes };
+      } catch { /* backend cũ chưa có API thông báo */ }
+      n.loaded = true;
+    },
+
+    openNotifyModal() {
+      this.pushUi.show = true;
+      this.refreshNotifyState();
+    },
+
+    hideNotifyCard() {
+      this.notifyCardHidden = true;
+      try { localStorage.setItem('ct_notify_card', '0'); } catch { /* bỏ qua */ }
+    },
+
+    // Phải gọi từ 1 lần bấm nút (iPhone bắt buộc)
+    async enableNotify() {
+      const n = this.pushUi;
+      if (!n.supported) {
+        this.notify(n.isIOS && !n.standalone
+          ? 'Trên iPhone: thêm web ra màn hình chính rồi mở từ biểu tượng đó mới bật được thông báo.'
+          : 'Trình duyệt này không hỗ trợ thông báo.', true);
+        return;
+      }
+      n.busy = true;
+      try {
+        const perm = await Notification.requestPermission();
+        n.permission = perm;
+        if (perm !== 'granted') {
+          this.notify('Bạn chưa cho phép thông báo. Vào Cài đặt điện thoại → Thông báo → Chấm Công để bật lại.', true);
+          return;
+        }
+        const reg = (await navigator.serviceWorker.getRegistration()) || (await this.registerServiceWorker());
+        await navigator.serviceWorker.ready;
+        const { publicKey } = await ApiClient.getPushPublicKey();
+        let sub = await reg.pushManager.getSubscription();
+        if (!sub) {
+          sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(publicKey) });
+        }
+        const json = sub.toJSON();
+        await ApiClient.pushSubscribe({
+          endpoint: json.endpoint,
+          keys: { p256dh: json.keys.p256dh, auth: json.keys.auth },
+          deviceName: n.isIOS ? 'iPhone/iPad' : (/Android/i.test(navigator.userAgent) ? 'Android' : 'Máy tính')
+        });
+        await ApiClient.savePushSettings(n.settings);
+        await this.refreshNotifyState();
+        this.hideNotifyCard();
+        this.notify('Đã bật thông báo trên máy này! Bấm "Gửi thử" để kiểm tra.');
+      } catch (err) {
+        this.showError(err);
+      } finally {
+        n.busy = false;
+      }
+    },
+
+    async disableNotify() {
+      const n = this.pushUi;
+      n.busy = true;
+      try {
+        const reg = await navigator.serviceWorker.getRegistration();
+        const sub = reg ? await reg.pushManager.getSubscription() : null;
+        if (sub) {
+          await ApiClient.pushUnsubscribe(sub.endpoint);
+          await sub.unsubscribe();
+        }
+        await this.refreshNotifyState();
+        this.notify('Đã tắt thông báo trên máy này');
+      } catch (err) {
+        this.showError(err);
+      } finally {
+        n.busy = false;
+      }
+    },
+
+    async saveNotifySettings() {
+      try {
+        await ApiClient.savePushSettings(this.pushUi.settings);
+        this.notify('Đã lưu cài đặt thông báo');
+      } catch (err) {
+        this.showError(err);
+      }
+    },
+
+    async testNotify() {
+      this.pushUi.busy = true;
+      try {
+        const res = await ApiClient.testPush();
+        this.notify(`Đã gửi thử tới ${res.sent} thiết bị. Thông báo sẽ hiện sau vài giây.`);
+      } catch (err) {
+        this.showError(err);
+      } finally {
+        this.pushUi.busy = false;
+      }
     },
 
     // ===================== THỐNG KÊ THU NHẬP =====================
