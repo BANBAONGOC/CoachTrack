@@ -24,7 +24,7 @@
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
 
-    <link href="./css/style.css?v=20261203-33" rel="stylesheet">
+    <link href="./css/style.css?v=20261203-34" rel="stylesheet">
 </head>
 <body>
 <div id="app" v-cloak>
@@ -201,86 +201,6 @@
              TAB 1: LỊCH CỐ ĐỊNH TUẦN (CĂN CHỐT KHÁCH)
         ========================================================= -->
         <section v-if="!isMobile && activeTab === 'weekly'">
-
-            <!-- Check nhanh lịch rảnh -->
-            <div class="surface-box p-3 mb-3 border-start border-4 border-primary">
-                <div class="row g-2 align-items-center">
-                    <div class="col-12 col-xl-auto">
-                        <div class="fw-bold text-dark small d-flex align-items-center gap-1">
-                            <i class="bi bi-search-heart-fill text-primary fs-6"></i>
-                            <span>CHECK NHANH LỊCH RẢNH KHI KHÁCH HỎI:</span>
-                        </div>
-                    </div>
-
-                    <div class="col-6 col-sm-3 col-xl-auto">
-                        <select class="form-select form-select-sm rounded-3 fw-semibold" v-model.number="quickCheck.day">
-                            <option :value="2">Thứ 2 (T2)</option>
-                            <option :value="3">Thứ 3 (T3)</option>
-                            <option :value="4">Thứ 4 (T4)</option>
-                            <option :value="5">Thứ 5 (T5)</option>
-                            <option :value="6">Thứ 6 (T6)</option>
-                            <option :value="7">Thứ 7 (T7)</option>
-                            <option :value="8">Chủ Nhật (CN)</option>
-                        </select>
-                    </div>
-
-                    <div class="col-6 col-sm-3 col-xl-auto">
-                        <input
-                            type="text"
-                            class="form-control form-control-sm rounded-3 fw-semibold"
-                            v-model="quickCheck.timeRange"
-                            placeholder="VD: 17h-18h30"
-                        >
-                    </div>
-
-                    <div class="col-6 col-sm-3 col-xl-auto">
-                        <select class="form-select form-select-sm rounded-3" v-model="quickCheck.jobCode">
-                            <option v-if="jobs.length === 0" value="">(Chưa có Job)</option>
-                            <option v-for="j in jobs" :key="j.code" :value="j.code">{{ j.name }}</option>
-                        </select>
-                    </div>
-
-                    <div class="col-6 col-sm-3 col-xl-auto">
-                        <input
-                            type="text"
-                            class="form-control form-control-sm rounded-3"
-                            v-model="quickCheck.venue"
-                            placeholder="Sân / Bể (tùy chọn)"
-                        >
-                    </div>
-
-                    <div class="col-12 col-xl d-flex flex-wrap align-items-center justify-content-between gap-2">
-                        <div v-if="quickCheckResult.valid">
-                            <span
-                                v-if="!quickCheckResult.conflict"
-                                class="badge bg-success bg-opacity-10 text-success border border-success border-opacity-25 px-3 py-2 rounded-3 fw-semibold"
-                            >
-                                <i class="bi bi-check-circle-fill me-1"></i>
-                                Rảnh! Không trùng ca nào ({{ quickCheckResult.sessionLabel }})
-                            </span>
-                            <span
-                                v-else
-                                class="badge bg-danger bg-opacity-10 text-danger border border-danger border-opacity-25 px-3 py-2 rounded-3 fw-semibold"
-                            >
-                                <i class="bi bi-exclamation-triangle-fill me-1"></i>
-                                Trùng với ca {{ quickCheckResult.conflict.jobName }} ({{ quickCheckResult.conflict.timeText }})
-                            </span>
-                        </div>
-                        <div v-else class="small text-muted">
-                            Nhập giờ dạng <code>17h-18h30</code> để kiểm tra
-                        </div>
-
-                        <button
-                            class="btn btn-sm rounded-3 fw-bold px-3"
-                            :class="quickCheckResult.conflict ? 'btn-outline-danger' : 'btn-success'"
-                            :disabled="!quickCheckResult.valid"
-                            @click="bookQuickCheckSlot"
-                        >
-                            <i class="bi bi-plus-circle-fill me-1"></i> Chốt &amp; Điền vào bảng
-                        </button>
-                    </div>
-                </div>
-            </div>
 
             <!-- Thanh công cụ -->
             <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
@@ -1636,26 +1556,6 @@
                     </div>
                 </template>
 
-                <!-- Check nhanh khi khách hỏi -->
-                <div class="m-summary">
-                    <div class="m-summary-title"><i class="bi bi-search-heart me-1"></i>Khách hỏi {{ allWeekDays.find(w => w.index === mobileWeekDay).label }} có rảnh không?</div>
-                    <input type="text" class="form-control mb-2" v-model="quickCheck.timeRange" placeholder="Khung giờ, VD: 17h-18h30">
-                    <div v-if="quickCheckResult.valid" class="mb-2">
-                        <span v-if="!quickCheckResult.conflict" class="m-status mst-done w-100 d-block text-center py-2">
-                            <i class="bi bi-check-circle-fill me-1"></i>Rảnh! ({{ quickCheckResult.sessionLabel }})
-                        </span>
-                        <span v-else class="m-status mst-overdue w-100 d-block text-center py-2">
-                            <i class="bi bi-exclamation-triangle-fill me-1"></i>Trùng {{ quickCheckResult.conflict.jobName }} ({{ quickCheckResult.conflict.timeText }})
-                        </span>
-                    </div>
-                    <div class="d-flex gap-2">
-                        <select class="form-select" v-model="quickCheck.jobCode">
-                            <option v-for="j in jobs" :key="j.code" :value="j.code">{{ j.name }}</option>
-                        </select>
-                        <button class="btn btn-success fw-bold text-nowrap" :disabled="!quickCheckResult.valid" @click="bookQuickCheckSlot">Chốt</button>
-                    </div>
-                </div>
-
                 <!-- Job dạy & đơn giá (điện thoại) -->
                 <div class="m-summary m-jobs-box">
                     <div class="m-summary-title"><i class="bi bi-briefcase me-1"></i>Job dạy &amp; đơn giá</div>
@@ -2571,8 +2471,8 @@
 <!-- Vue 3 -->
 <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
 <!-- App -->
-<script src="./js/config.js?v=20261203-33"></script>
-<script src="./js/services/api.js?v=20261203-33"></script>
-<script src="./js/app.js?v=20261203-33"></script>
+<script src="./js/config.js?v=20261203-34"></script>
+<script src="./js/services/api.js?v=20261203-34"></script>
+<script src="./js/app.js?v=20261203-34"></script>
 </body>
 </html>
