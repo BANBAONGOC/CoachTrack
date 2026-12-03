@@ -144,6 +144,7 @@ const app = createApp({
       mobileDate: todayStr(),                 // ngày đang xem ở tab Tháng
       mobileWeekDay: (() => { const g = new Date().getDay(); return g === 0 ? 8 : g + 1; })(),
       mAdd: { show: false, mode: 'monthly', jobCode: '', timeText: '', venue: '', note: '' },
+      reopenAddAfterJob: false,   // đang thêm ca trên điện thoại thì bấm "Job mới"
       nowTick: Date.now(),      // cập nhật mỗi phút để nút chấm công tự mở khi tới giờ          // Bảng chỉ xem; bấm "Sửa bảng" mới hiện cọ Job và cho tô ô
       viewHintShown: false,
       dupModal: { show: false, sourceWeek: 1, targetWeek: 2 },
@@ -697,11 +698,12 @@ const app = createApp({
         paymentType: e.paymentType || 'POSTPAID'
       };
 
+      let created = null;
       if (e.id) {
         await ApiClient.updateJob(e.id, payload);
         this.notify('Đã cập nhật thông tin Job!');
       } else {
-        const created = await ApiClient.createJob(payload);
+        created = await ApiClient.createJob(payload);
         this.activeBrush = created.code;
         this.notify('Đã thêm Job mới lên thanh cọ!');
       }
@@ -709,6 +711,21 @@ const app = createApp({
       if (!this.jobMap[this.quickCheck.jobCode] && this.jobs.length) this.quickCheck.jobCode = this.jobs[0].code;
       this.jobEditor.show = false;
       await this.refreshMonthly();
+      // Tạo Job từ hộp "Thêm ca" trên điện thoại: mở lại hộp đó với Job vừa tạo
+      if (this.reopenAddAfterJob) {
+        this.reopenAddAfterJob = false;
+        if (created) {
+          this.mAdd.jobCode = created.code;
+          this.onMobileAddJobChange();
+          this.mAdd.show = true;
+        }
+      }
+    },
+
+    newJobFromMobileAdd() {
+      this.mAdd.show = false;
+      this.reopenAddAfterJob = true;
+      this.openJobModal(null);
     },
 
     deleteJobItem() {

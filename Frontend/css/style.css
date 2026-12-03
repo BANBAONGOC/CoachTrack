@@ -2183,3 +2183,19 @@ html.auth-lock body {
 
 /* Logo CoachTracker trong ô brand-badge */
 .brand-badge .brand-mark { width: 72%; height: 72%; display: block; }
+
+/* Danh sách Job trên điện thoại */
+.m-jobs-box { margin-top: 12px; }
+.m-job-row {
+    width: 100%; display: flex; align-items: center; gap: 8px;
+    background: #fff; border: 1px solid #e2e8f0; border-left: 4px solid var(--job-color, #64748b);
+    border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; text-align: left; color: #0f172a;
+}
+.m-job-row:active { background: #f1f5f9; }
+.m-job-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--job-color, #64748b); flex: 0 0 10px; }
+.m-job-name { font-weight: 700; flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.m-job-price { font-weight: 700; font-size: 0.85rem; white-space: nowrap; }
+.m-job-price small { font-weight: 500; color: #64748b; }
+.m-job-type { font-size: 0.7rem; font-weight: 600; color: #475569; background: #f1f5f9; border-radius: 999px; padding: 2px 8px; white-space: nowrap; }
+.m-job-go { color: #94a3b8; font-size: 0.8rem; }
+.m-job-chip-new { border-style: dashed !important; color: #2563eb !important; background: #eff6ff !important; }
