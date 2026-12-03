@@ -2232,18 +2232,49 @@ const app = createApp({
     },
 
     // ===================== XUẤT PDF LƯƠNG THÁNG =====================
-    // Tải thư viện html2pdf khi cần (không làm chậm lúc mở app)
-    loadHtml2Pdf() {
-      if (window.html2pdf) return Promise.resolve(window.html2pdf);
-      if (this._html2pdfLoading) return this._html2pdfLoading;
-      this._html2pdfLoading = new Promise((resolve, reject) => {
-        const s = document.createElement('script');
-        s.src = 'https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js';
-        s.onload = () => resolve(window.html2pdf);
-        s.onerror = () => { this._html2pdfLoading = null; reject(new Error('Không tải được công cụ tạo PDF, kiểm tra mạng rồi thử lại')); };
-        document.head.appendChild(s);
+    // Tải html2canvas + jsPDF khi cần (không làm chậm lúc mở app)
+    loadScriptOnce(src, globalName) {
+      this._scriptLoads = this._scriptLoads || {};
+      if (window[globalName]) return Promise.resolve();
+      if (this._scriptLoads[src]) return this._scriptLoads[src];
+      this._scriptLoads[src] = new Promise((resolve, reject) => {
+        const el = document.createElement('script');
+        el.src = src;
+        el.onload = () => resolve();
+        el.onerror = () => { delete this._scriptLoads[src]; reject(new Error('Không tải được công cụ tạo PDF, kiểm tra mạng rồi thử lại')); };
+        document.head.appendChild(el);
       });
-      return this._html2pdfLoading;
+      return this._scriptLoads[src];
+    },
+
+    async loadPdfLibs() {
+      await Promise.all([
+        this.loadScriptOnce('https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js', 'html2canvas'),
+        this.loadScriptOnce('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js', 'jspdf')
+      ]);
+    },
+
+    // Chọn chỗ ngắt trang: không cắt ngang dòng bảng, tiêu đề mục không nằm cuối trang.
+    // breaks: các vị trí (px) được phép ngắt; trả về danh sách [đầu, cuối] của từng trang.
+    planPdfPages(totalH, pageH, breaks) {
+      const pts = [...new Set(breaks.map(Math.round))].filter(y => y > 0 && y < totalH).sort((a, b) => a - b);
+      const pages = [];
+      let start = 0;
+      while (totalH - start > pageH) {
+        const limit = start + pageH;
+        const cands = pts.filter(y => y > start + pageH * 0.4 && y <= limit);
+        let end = cands.length ? cands[cands.length - 1] : limit;
+        // Tránh trang cuối chỉ còn vài dòng lẻ: ngắt sớm hơn để trang cuối đủ nội dung
+        const minTail = pageH * 0.15;
+        if (totalH - end > 0 && totalH - end < minTail && totalH - end + (end - start) > pageH) {
+          const earlier = cands.filter(y => totalH - y >= minTail);
+          if (earlier.length) end = earlier[earlier.length - 1];
+        }
+        pages.push([start, end]);
+        start = end;
+      }
+      pages.push([start, totalH]);
+      return pages;
     },
 
     // Số liệu bảng lương của tháng đang xem
@@ -2417,27 +2448,63 @@ const app = createApp({
         return;
       }
       this.notify('Đang tạo file PDF…');
+      let holder = null;
       try {
-        const html2pdf = await this.loadHtml2Pdf();
-        const holder = document.createElement('div');
-        holder.style.cssText = 'position:fixed;left:-10000px;top:0;background:#fff;';
+        await this.loadPdfLibs();
+        // Đặt bảng lương ở góc trên-trái, nằm dưới giao diện (người dùng không thấy) để chụp đúng vị trí
+        holder = document.createElement('div');
+        holder.style.cssText = 'position:fixed;left:0;top:0;z-index:-1;background:#fff;pointer-events:none;';
         holder.innerHTML = this.buildPayrollPdfHtml();
         document.body.appendChild(holder);
-        try {
-          await html2pdf().set({
-            margin: [10, 10, 12, 10],
-            filename: `Bang_luong_thang_${String(this.selectedMonth).padStart(2, '0')}_${this.selectedYear}.pdf`,
-            image: { type: 'jpeg', quality: 0.96 },
-            html2canvas: { scale: 2, backgroundColor: '#ffffff', windowWidth: 760 },
-            jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
-            pagebreak: { mode: ['css', 'legacy'], avoid: ['tr', '.kpis', 'h2'] }
-          }).from(holder.firstElementChild).save();
-          this.notify('Đã tải file PDF lương tháng ' + this.monthLabel);
-        } finally {
-          holder.remove();
-        }
+        const el = holder.firstElementChild;
+        if (document.fonts && document.fonts.ready) await document.fonts.ready;
+
+        // Vị trí được phép ngắt trang (theo px của bảng)
+        const base = el.getBoundingClientRect().top;
+        const breaks = [];
+        el.querySelectorAll('tbody tr, tfoot tr').forEach(tr => breaks.push(tr.getBoundingClientRect().bottom - base));
+        el.querySelectorAll('h2, .foot').forEach(x => breaks.push(x.getBoundingClientRect().top - base - 4));
+        el.querySelectorAll('.kpis, .head').forEach(x => breaks.push(x.getBoundingClientRect().bottom - base));
+
+        const scale = 2;
+        const canvas = await window.html2canvas(el, {
+          scale, backgroundColor: '#ffffff', useCORS: true, logging: false,
+          x: 0, y: 0, scrollX: 0, scrollY: 0,
+          width: el.offsetWidth, height: el.offsetHeight,
+          windowWidth: Math.max(el.offsetWidth + 20, 800), windowHeight: el.offsetHeight + 20
+        });
+
+        // A4: 210 × 297mm, lề 10mm hai bên, 10mm trên, 12mm dưới
+        const { jsPDF } = window.jspdf;
+        const pdf = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
+        const marginX = 10, marginTop = 10, marginBottom = 12;
+        const contentW = 210 - marginX * 2;
+        const contentH = 297 - marginTop - marginBottom;
+        const pxPerMm = el.offsetWidth / contentW;            // px của bảng trên 1mm giấy
+        const pages = this.planPdfPages(el.offsetHeight, contentH * pxPerMm, breaks);
+
+        pages.forEach(([y0, y1], i) => {
+          const slice = document.createElement('canvas');
+          slice.width = canvas.width;
+          slice.height = Math.ceil((y1 - y0) * scale);
+          const g = slice.getContext('2d');
+          g.fillStyle = '#ffffff';
+          g.fillRect(0, 0, slice.width, slice.height);
+          g.drawImage(canvas, 0, Math.floor(y0 * scale), canvas.width, slice.height, 0, 0, slice.width, slice.height);
+          if (i > 0) pdf.addPage();
+          pdf.addImage(slice.toDataURL('image/jpeg', 0.95), 'JPEG', marginX, marginTop, contentW, (y1 - y0) / pxPerMm);
+          // Số trang
+          pdf.setFontSize(8);
+          pdf.setTextColor(148, 163, 184);
+          pdf.text(`${i + 1}/${pages.length}`, 210 - marginX, 297 - 5, { align: 'right' });
+        });
+
+        pdf.save(`Bang_luong_thang_${String(this.selectedMonth).padStart(2, '0')}_${this.selectedYear}.pdf`);
+        this.notify('Đã tải file PDF lương tháng ' + this.monthLabel);
       } catch (err) {
         this.showError(err);
+      } finally {
+        if (holder) holder.remove();
       }
     },
 
