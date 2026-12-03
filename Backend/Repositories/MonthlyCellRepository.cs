@@ -43,6 +43,21 @@ public class MonthlyCellRepository : IMonthlyCellRepository
             .ToListAsync();
     }
 
+    public async Task<List<MonthlyCell>> GetByYearAsync(int year)
+    {
+        var from = $"{year:D4}-01";
+        var to = $"{year:D4}-12";
+        return await _context.MonthlyCells
+            .Find(Mine & F.Gte(x => x.MonthKey, from) & F.Lte(x => x.MonthKey, to))
+            .ToListAsync();
+    }
+
+    public async Task<List<string>> GetMonthKeysAsync()
+    {
+        var cursor = await _context.MonthlyCells.DistinctAsync(x => x.MonthKey, Mine);
+        return await cursor.ToListAsync();
+    }
+
     public async Task<MonthlyCell?> FindAsync(string date, string session, int slotIndex)
     {
         return await _context.MonthlyCells.Find(CellFilter(date, session, slotIndex)).FirstOrDefaultAsync();

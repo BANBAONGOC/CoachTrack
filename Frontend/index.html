@@ -18,7 +18,7 @@
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
 
-    <link href="./css/style.css?v=20261203-28" rel="stylesheet">
+    <link href="./css/style.css?v=20261203-29" rel="stylesheet">
 </head>
 <body>
 <div id="app" v-cloak>
@@ -59,6 +59,12 @@
                         <i class="bi bi-wallet2 me-1"></i>
                         Chốt công &amp; thu tiền
                         <span v-if="outstanding.items.length" class="owed-badge">{{ outstanding.items.length }}</span>
+                    </button>
+                </li>
+                <li class="nav-item">
+                    <button class="nav-link" :class="{ active: activeTab === 'stats' }" @click="activeTab = 'stats'">
+                        <i class="bi bi-bar-chart-line me-1"></i>
+                        Thống kê
                     </button>
                 </li>
             </ul>
@@ -1107,6 +1113,227 @@
             </div>
         </section>
 
+        <!-- =========================================================
+             TAB THỐNG KÊ THU NHẬP (chung cho máy tính & điện thoại)
+        ========================================================= -->
+        <section v-if="activeTab === 'stats'" class="stats-view" :class="{ 'm-view': isMobile }">
+
+            <!-- Bộ lọc: Tháng / Quý / Năm -->
+            <div class="stats-filter surface-box">
+                <div class="stats-mode">
+                    <button v-for="m in [{ k: 'month', t: 'Tháng' }, { k: 'quarter', t: 'Quý' }, { k: 'year', t: 'Năm' }]" :key="m.k"
+                            :class="{ active: statsMode === m.k }" @click="statsMode = m.k">{{ m.t }}</button>
+                </div>
+                <div class="stats-period">
+                    <button class="m-icon-btn" @click="statsShift(-1)" title="Kỳ trước"><i class="bi bi-chevron-left"></i></button>
+                    <div class="stats-period-label">{{ statsPeriodLabel }}</div>
+                    <button class="m-icon-btn" @click="statsShift(1)" title="Kỳ sau"><i class="bi bi-chevron-right"></i></button>
+                </div>
+                <div class="stats-pickers">
+                    <select class="form-select form-select-sm" v-model.number="statsYear" title="Năm">
+                        <option v-for="y in statsYearOptions" :key="y" :value="y">Năm {{ y }}</option>
+                    </select>
+                    <select v-if="statsMode === 'month'" class="form-select form-select-sm" v-model.number="statsMonth" title="Tháng">
+                        <option v-for="m in 12" :key="m" :value="m">Tháng {{ m }}</option>
+                    </select>
+                    <select v-if="statsMode === 'quarter'" class="form-select form-select-sm" v-model.number="statsQuarter" title="Quý">
+                        <option v-for="q in 4" :key="q" :value="q">Quý {{ q }} (T{{ q * 3 - 2 }}–T{{ q * 3 }})</option>
+                    </select>
+                </div>
+            </div>
+
+            <div v-if="statsLoading && !stats" class="text-center text-muted py-5">
+                <div class="spinner-border spinner-border-sm me-2"></div>Đang tải thống kê…
+            </div>
+
+            <template v-if="stats">
+            <!-- CON SỐ CHÍNH -->
+            <div class="stats-kpis">
+                <div class="stats-kpi kpi-main">
+                    <small>Thu nhập làm ra</small>
+                    <strong>{{ formatMoney(statsCur.earned) }}</strong>
+                    <span class="kpi-delta" :class="deltaClass(statsCur.earned, statsPrev.earned)">{{ deltaText(statsCur.earned, statsPrev.earned) }}</span>
+                    <em>{{ statsCur.done }} buổi đã dạy × đơn giá</em>
+                </div>
+                <div class="stats-kpi kpi-recv">
+                    <small>Thực nhận</small>
+                    <strong>{{ formatMoney(statsCur.received) }}</strong>
+                    <span class="kpi-delta" :class="deltaClass(statsCur.received, statsPrev.received)">{{ deltaText(statsCur.received, statsPrev.received) }}</span>
+                    <em>Tiền đã về tay trong kỳ (theo ngày nhận)</em>
+                </div>
+                <div class="stats-kpi">
+                    <small>Buổi đã dạy</small>
+                    <strong>{{ statsCur.done }} <span class="kpi-unit">buổi</span></strong>
+                    <span class="kpi-delta" :class="deltaClass(statsCur.done, statsPrev.done)">{{ deltaText(statsCur.done, statsPrev.done) }}</span>
+                    <em>{{ fmtHours(statsCur.hours) }} · {{ statsCur.teachingDays }} ngày có dạy</em>
+                </div>
+                <div class="stats-kpi">
+                    <small>Tỷ lệ hoàn thành</small>
+                    <strong>{{ statsCur.rate === null ? '—' : statsCur.rate + '%' }}</strong>
+                    <span class="kpi-delta" :class="deltaClass(statsCur.rate, statsPrev.rate, true)">{{ deltaText(statsCur.rate, statsPrev.rate, true) }}</span>
+                    <em>Đã dạy / tổng ca đã tới ngày</em>
+                </div>
+                <div class="stats-kpi">
+                    <small>Trung bình 1 buổi</small>
+                    <strong>{{ formatMoney(statsCur.perSession) }}</strong>
+                    <em>{{ formatMoney(statsCur.perHour) }} / giờ dạy</em>
+                </div>
+                <div class="stats-kpi">
+                    <small>{{ statsCur.plannedValue > 0 ? 'Dự kiến thêm' : 'Chưa nhận (làm ra − nhận)' }}</small>
+                    <strong>{{ formatMoney(statsCur.plannedValue > 0 ? statsCur.plannedValue : Math.max(0, statsCur.earned - statsCur.received)) }}</strong>
+                    <em v-if="statsCur.plannedValue > 0">{{ statsCur.upcoming }} ca sắp tới chưa dạy</em>
+                    <em v-else>Tiền làm ra trong kỳ chưa về tay</em>
+                </div>
+            </div>
+            <div class="stats-compare-note">So với {{ statsPrevLabel }}</div>
+
+            <!-- BIỂU ĐỒ 12 THÁNG -->
+            <div class="stats-card">
+                <div class="stats-card-head">
+                    <h3>Thu nhập từng tháng năm {{ statsYear }}</h3>
+                    <span class="stats-hint">Bấm vào cột để xem chi tiết tháng đó</span>
+                </div>
+                <div class="chart-legend">
+                    <span><i style="background:#2a78d6"></i>Làm ra</span>
+                    <span><i style="background:#0f9f6e"></i>Thực nhận</span>
+                </div>
+                <div class="chart-box chart-tall"><canvas ref="chartMonths"></canvas></div>
+            </div>
+
+            <div class="stats-grid">
+                <!-- HIỆU SUẤT CA DẠY -->
+                <div class="stats-card">
+                    <div class="stats-card-head"><h3>Hiệu suất ca dạy · {{ statsPeriodLabel }}</h3></div>
+                    <div v-if="statsCur.totalShifts === 0" class="stats-empty">Chưa có ca nào trong kỳ này</div>
+                    <template v-else>
+                        <div class="perf-bar">
+                            <span v-for="seg in statsPerfSegments" :key="seg.key" v-show="seg.value > 0"
+                                  :style="{ flexGrow: seg.value, background: seg.color }" :title="seg.label + ': ' + seg.value + ' ca'"></span>
+                        </div>
+                        <div class="perf-list">
+                            <div v-for="seg in statsPerfSegments" :key="'pl' + seg.key" class="perf-row">
+                                <i :style="{ background: seg.color }"></i>
+                                <span class="perf-name">{{ seg.label }}</span>
+                                <strong>{{ seg.value }}</strong>
+                                <span class="perf-pct">{{ statsCur.totalShifts ? Math.round(seg.value * 100 / statsCur.totalShifts) : 0 }}%</span>
+                            </div>
+                        </div>
+                        <div class="perf-facts">
+                            <div><span>Giờ dạy</span><strong>{{ fmtHours(statsCur.hours) }}</strong></div>
+                            <div><span>Ngày có dạy</span><strong>{{ statsCur.teachingDays }}</strong></div>
+                            <div><span>TB buổi / ngày dạy</span><strong>{{ statsCur.teachingDays ? (statsCur.done / statsCur.teachingDays).toFixed(1) : '—' }}</strong></div>
+                            <div><span>Thứ dạy nhiều nhất</span><strong>{{ statsBusiestDay }}</strong></div>
+                        </div>
+                    </template>
+                </div>
+
+                <!-- THU NHẬP THEO JOB -->
+                <div class="stats-card">
+                    <div class="stats-card-head"><h3>Thu nhập theo Job · {{ statsPeriodLabel }}</h3></div>
+                    <div v-if="statsJobRows.length === 0" class="stats-empty">Chưa có thu nhập trong kỳ này</div>
+                    <div v-else class="job-share">
+                        <div v-for="r in statsJobRows" :key="'js' + r.code" class="job-share-row">
+                            <div class="job-share-top">
+                                <span class="job-share-name"><i :style="{ background: r.color }"></i>{{ r.name }}</span>
+                                <strong>{{ formatMoney(r.earned) }}</strong>
+                            </div>
+                            <div class="job-share-track"><span :style="{ width: r.share + '%', background: r.color }"></span></div>
+                            <div class="job-share-meta">{{ r.done }} buổi · {{ fmtHours(r.hours) }} · {{ r.share }}% tổng · nhận {{ formatMoney(r.received) }}</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="stats-grid">
+                <!-- THEO THỨ TRONG TUẦN -->
+                <div class="stats-card">
+                    <div class="stats-card-head"><h3>Buổi đã dạy theo thứ · {{ statsPeriodLabel }}</h3></div>
+                    <div class="chart-box"><canvas ref="chartWeekday"></canvas></div>
+                </div>
+                <!-- LŨY KẾ CẢ NĂM -->
+                <div class="stats-card">
+                    <div class="stats-card-head"><h3>Lũy kế thu nhập làm ra</h3></div>
+                    <div class="chart-legend">
+                        <span><i style="background:#2a78d6"></i>Năm {{ statsYear }}</span>
+                        <span v-if="statsPrevYear"><i class="dash"></i>Năm {{ statsYear - 1 }}</span>
+                    </div>
+                    <div class="chart-box"><canvas ref="chartCumulative"></canvas></div>
+                </div>
+            </div>
+
+            <!-- BẢNG CHI TIẾT -->
+            <div class="stats-card">
+                <div class="stats-card-head">
+                    <h3>{{ statsMode === 'month' ? 'Chi tiết từng Job' : (statsMode === 'quarter' ? 'Chi tiết từng tháng trong quý' : 'Chi tiết từng tháng') }}</h3>
+                    <button class="btn btn-sm btn-light border rounded-3" @click="exportStatsCSV"><i class="bi bi-download me-1"></i>Xuất CSV</button>
+                </div>
+                <div class="table-responsive">
+                    <table class="table table-sm stats-table align-middle mb-0">
+                        <thead>
+                            <tr>
+                                <th>{{ statsMode === 'month' ? 'Job' : 'Kỳ' }}</th>
+                                <th class="text-end">Đã dạy</th>
+                                <th class="text-end">Giờ</th>
+                                <th class="text-end">Nghỉ</th>
+                                <th class="text-end">Đổi thầy</th>
+                                <th class="text-end">Chưa tích</th>
+                                <th class="text-end">Hoàn thành</th>
+                                <th class="text-end">Làm ra</th>
+                                <th class="text-end">Thực nhận</th>
+                                <th class="text-end">TB/buổi</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr v-for="r in statsTableRows" :key="r.key" :class="{ 'is-current': r.current, clickable: r.month }" @click="r.month && openStatsMonth(r.month)">
+                                <td class="fw-semibold"><i v-if="r.color" class="tbl-dot" :style="{ background: r.color }"></i>{{ r.label }}</td>
+                                <td class="text-end">{{ r.done }}</td>
+                                <td class="text-end">{{ r.hours ? r.hours.toFixed(1) : '0' }}</td>
+                                <td class="text-end">{{ r.off }}</td>
+                                <td class="text-end">{{ r.swapped }}</td>
+                                <td class="text-end" :class="{ 'text-danger fw-semibold': r.overdue > 0 }">{{ r.overdue }}</td>
+                                <td class="text-end">{{ r.rate === null ? '—' : r.rate + '%' }}</td>
+                                <td class="text-end fw-semibold">{{ formatMoney(r.earned) }}</td>
+                                <td class="text-end">{{ formatMoney(r.received) }}</td>
+                                <td class="text-end text-muted">{{ r.done ? formatMoney(Math.round(r.earned / r.done)) : '—' }}</td>
+                            </tr>
+                        </tbody>
+                        <tfoot>
+                            <tr>
+                                <th>Tổng</th>
+                                <th class="text-end">{{ statsCur.done }}</th>
+                                <th class="text-end">{{ statsCur.hours.toFixed(1) }}</th>
+                                <th class="text-end">{{ statsCur.off }}</th>
+                                <th class="text-end">{{ statsCur.swapped }}</th>
+                                <th class="text-end">{{ statsCur.overdue }}</th>
+                                <th class="text-end">{{ statsCur.rate === null ? '—' : statsCur.rate + '%' }}</th>
+                                <th class="text-end">{{ formatMoney(statsCur.earned) }}</th>
+                                <th class="text-end">{{ formatMoney(statsCur.received) }}</th>
+                                <th class="text-end">{{ statsCur.done ? formatMoney(statsCur.perSession) : '—' }}</th>
+                            </tr>
+                        </tfoot>
+                    </table>
+                </div>
+                <p class="stats-footnote">
+                    <b>Làm ra</b> = buổi đã dạy × đơn giá (kể cả chưa được trả). <b>Thực nhận</b> = tiền đã nhận có ngày nhận trong kỳ (gồm cả tiền mua gói).
+                    <b>Hoàn thành</b> = đã dạy / (đã dạy + nghỉ + đổi thầy + quá ngày chưa tích). Ca chưa tới ngày không tính.
+                </p>
+            </div>
+
+            <!-- SO SÁNH 4 QUÝ (chế độ Năm) -->
+            <div v-if="statsMode === 'year'" class="stats-card">
+                <div class="stats-card-head"><h3>So sánh 4 quý năm {{ statsYear }}</h3></div>
+                <div class="quarter-grid">
+                    <button v-for="q in statsQuarterCards" :key="'q' + q.q" class="quarter-card" @click="statsMode = 'quarter'; statsQuarter = q.q">
+                        <span class="q-name">Quý {{ q.q }}</span>
+                        <strong>{{ formatMoney(q.earned) }}</strong>
+                        <span class="q-meta">{{ q.done }} buổi · nhận {{ formatMoney(q.received) }}</span>
+                        <span class="q-track"><span :style="{ width: q.share + '%' }"></span></span>
+                    </button>
+                </div>
+            </div>
+            </template>
+        </section>
+
         <!-- #########################################################
              GIAO DIỆN ĐIỆN THOẠI (màn hình < 768px)
         ######################################################### -->
@@ -1555,6 +1782,9 @@
         <button :class="{ active: activeTab === 'payroll' }" @click="activeTab = 'payroll'">
             <i class="bi bi-wallet2"></i><span>Thu tiền</span>
             <em v-if="outstanding.items.length" class="owed-badge m-owed-badge">{{ outstanding.items.length }}</em>
+        </button>
+        <button :class="{ active: activeTab === 'stats' }" @click="activeTab = 'stats'">
+            <i class="bi bi-bar-chart-line"></i><span>Thống kê</span>
         </button>
     </nav>
 
@@ -2248,11 +2478,13 @@
 
 <!-- Bootstrap 5 JS (cho menu ⋮) -->
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<!-- Chart.js (biểu đồ thống kê) -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <!-- Vue 3 -->
 <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
 <!-- App -->
-<script src="./js/config.js?v=20261203-28"></script>
-<script src="./js/services/api.js?v=20261203-28"></script>
-<script src="./js/app.js?v=20261203-28"></script>
+<script src="./js/config.js?v=20261203-29"></script>
+<script src="./js/services/api.js?v=20261203-29"></script>
+<script src="./js/app.js?v=20261203-29"></script>
 </body>
 </html>

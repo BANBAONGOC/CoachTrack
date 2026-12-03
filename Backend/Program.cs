@@ -85,6 +85,7 @@ builder.Services.AddScoped<IJobService, JobService>();
 builder.Services.AddScoped<IWeeklyScheduleService, WeeklyScheduleService>();
 builder.Services.AddScoped<IMonthlyAttendanceService, MonthlyAttendanceService>();
 builder.Services.AddScoped<IPayrollService, PayrollService>();
+builder.Services.AddScoped<IStatsService, StatsService>();
 
 // 3. Mở CORS toàn bộ để Frontend chạy qua Live Server (cổng 5500) gọi sang cổng 5000 thoải mái
 builder.Services.AddCors(options =>

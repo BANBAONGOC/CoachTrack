@@ -30,6 +30,20 @@ public static class ShiftTimeHelper
         return day.AddHours(h).AddMinutes(min);
     }
 
+    /// <summary>Số giờ của ca từ chữ "17h-18h30"; không đọc được giờ thì tính 1,5 giờ.</summary>
+    public static double DurationHours(string? displayText)
+    {
+        if (string.IsNullOrWhiteSpace(displayText)) return 1.5;
+        var m = RangeRegex.Match(displayText);
+        if (!m.Success) return 1.5;
+        int h1 = int.Parse(m.Groups[1].Value);
+        int m1 = string.IsNullOrEmpty(m.Groups[2].Value) ? 0 : int.Parse(m.Groups[2].Value);
+        int h2 = int.Parse(m.Groups[3].Value);
+        int m2 = string.IsNullOrEmpty(m.Groups[4].Value) ? 0 : int.Parse(m.Groups[4].Value);
+        double diff = ((h2 * 60 + m2) - (h1 * 60 + m1)) / 60.0;
+        return diff > 0 && diff <= 12 ? diff : 1.5;
+    }
+
     public static bool CanMarkDone(string date, string? displayText, out string reason)
     {
         var end = GetEnd(date, displayText, out var hasTime);

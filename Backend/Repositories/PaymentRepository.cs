@@ -32,6 +32,20 @@ public class PaymentRepository : IPaymentRepository
         return await _context.Payments.Find(Mine & F.Lt(p => p.MonthKey, monthKey)).ToListAsync();
     }
 
+    /// <summary>Các khoản tiền có NGÀY NHẬN trong năm (dòng tiền thực nhận).</summary>
+    public async Task<List<Payment>> GetReceivedInYearAsync(int year)
+    {
+        var from = $"{year:D4}-01-01";
+        var to = $"{year:D4}-12-31";
+        return await _context.Payments.Find(Mine & F.Gte(p => p.Date, from) & F.Lte(p => p.Date, to)).ToListAsync();
+    }
+
+    public async Task<List<string>> GetDatesAsync()
+    {
+        var cursor = await _context.Payments.DistinctAsync(p => p.Date, Mine);
+        return await cursor.ToListAsync();
+    }
+
     public async Task<List<Payment>> GetByJobUntilAsync(string jobCode, string untilDateInclusive)
     {
         var filter = Mine & F.Eq(p => p.JobCode, jobCode) & F.Lte(p => p.Date, untilDateInclusive);

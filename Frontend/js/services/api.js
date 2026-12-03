@@ -164,6 +164,11 @@ const ApiClient = {
   },
 
   // ===================== CHỐT CÔNG & THU TIỀN =====================
+  // Thống kê 12 tháng của 1 năm
+  getStats(year) {
+    return apiRequest(`/stats?year=${encodeURIComponent(year)}`);
+  },
+
   // Các tháng trước còn tiền chưa nhận
   getOutstanding() {
     return apiRequest('/payroll/outstanding');

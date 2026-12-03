@@ -6,6 +6,8 @@ public interface IMonthlyCellRepository
 {
     Task<List<MonthlyCell>> GetByMonthAsync(string monthKey);
     Task<List<MonthlyCell>> GetDoneBeforeMonthAsync(string monthKey);
+    Task<List<MonthlyCell>> GetByYearAsync(int year);
+    Task<List<string>> GetMonthKeysAsync();
     Task<MonthlyCell?> FindAsync(string date, string session, int slotIndex);
     Task CreateAsync(MonthlyCell cell);
     Task ReplaceAsync(MonthlyCell cell);

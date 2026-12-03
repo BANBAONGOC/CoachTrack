@@ -6,6 +6,8 @@ public interface IPaymentRepository
 {
     Task<List<Payment>> GetByMonthAsync(string monthKey);
     Task<List<Payment>> GetBeforeMonthAsync(string monthKey);
+    Task<List<Payment>> GetReceivedInYearAsync(int year);
+    Task<List<string>> GetDatesAsync();
     Task<List<Payment>> GetByJobUntilAsync(string jobCode, string untilDateInclusive);
     Task<Payment?> GetByIdAsync(string id);
     Task CreateAsync(Payment payment);

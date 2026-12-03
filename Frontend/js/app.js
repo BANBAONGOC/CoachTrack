@@ -133,6 +133,15 @@ const app = createApp({
       payroll: { isClosed: false, closedAt: null, rows: [], payments: [], totalExpected: 0, totalReceived: 0, totalOutstanding: 0 },
       payrollShowAll: false,
       outstanding: { totalOutstanding: 0, items: [] },   // tháng trước chưa nhận tiền
+
+      // Thống kê thu nhập
+      stats: null,
+      statsPrevYear: null,
+      statsLoading: false,
+      statsMode: 'month',                       // 'month' | 'quarter' | 'year'
+      statsYear: new Date().getFullYear(),
+      statsMonth: new Date().getMonth() + 1,
+      statsQuarter: Math.floor(new Date().getMonth() / 3) + 1,
       paymentEditor: { show: false, id: null, jobCode: '', date: '', amount: 0, method: 'TRANSFER', note: '', sessions: 0 },
       closeEditor: { show: false, row: null, amount: 0, note: '' },
       payEditor: { show: false, row: null, mode: '', amount: 0, date: '', method: 'TRANSFER', note: '' },
@@ -163,6 +172,114 @@ const app = createApp({
   },
 
   computed: {
+    // ===================== THỐNG KÊ =====================
+    statsYearOptions() {
+      const set = new Set([...(this.stats?.years || []), new Date().getFullYear(), this.statsYear]);
+      return Array.from(set).sort((a, b) => b - a);
+    },
+
+    statsPeriodMonths() {
+      return this.statsMonthsOf(this.statsMode, this.statsQuarter, this.statsMonth);
+    },
+
+    statsPeriodLabel() {
+      if (this.statsMode === 'month') return `Tháng ${this.statsMonth}/${this.statsYear}`;
+      if (this.statsMode === 'quarter') return `Quý ${this.statsQuarter}/${this.statsYear}`;
+      return `Năm ${this.statsYear}`;
+    },
+
+    statsCur() {
+      return this.statsAggregate(this.stats, this.statsPeriodMonths);
+    },
+
+    // Kỳ trước để so sánh: tháng trước / quý trước / năm trước
+    statsPrevRef() {
+      if (this.statsMode === 'month') {
+        return this.statsMonth === 1
+          ? { data: this.statsPrevYear, months: [12], label: `tháng 12/${this.statsYear - 1}` }
+          : { data: this.stats, months: [this.statsMonth - 1], label: `tháng ${this.statsMonth - 1}/${this.statsYear}` };
+      }
+      if (this.statsMode === 'quarter') {
+        return this.statsQuarter === 1
+          ? { data: this.statsPrevYear, months: [10, 11, 12], label: `quý 4/${this.statsYear - 1}` }
+          : { data: this.stats, months: this.statsMonthsOf('quarter', this.statsQuarter - 1), label: `quý ${this.statsQuarter - 1}/${this.statsYear}` };
+      }
+      return { data: this.statsPrevYear, months: this.statsMonthsOf('year'), label: `năm ${this.statsYear - 1}` };
+    },
+
+    statsPrev() {
+      return this.statsAggregate(this.statsPrevRef.data, this.statsPrevRef.months);
+    },
+
+    statsPrevLabel() {
+      return this.statsPrevRef.label;
+    },
+
+    statsJobMeta() {
+      const map = {};
+      (this.stats?.jobs || []).forEach(j => { map[j.code] = j; });
+      return map;
+    },
+
+    statsJobRows() {
+      const total = this.statsCur.earned || 0;
+      return Object.entries(this.statsCur.jobs)
+        .map(([code, j]) => ({
+          code, ...j,
+          name: this.statsJobMeta[code]?.name || code,
+          color: this.statsJobMeta[code]?.colorHex || '#64748b',
+          share: total ? Math.round(j.earned * 100 / total) : 0
+        }))
+        .filter(r => r.earned > 0 || r.received > 0 || r.done > 0)
+        .sort((a, b) => b.earned - a.earned || b.received - a.received);
+    },
+
+    // Thanh hiệu suất: đã dạy / đổi thầy / nghỉ / quá ngày chưa tích / sắp tới
+    statsPerfSegments() {
+      const c = this.statsCur;
+      return [
+        { key: 'done', label: 'Đã dạy', value: c.done, color: '#16a34a' },
+        { key: 'swapped', label: 'Đổi cho thầy khác', value: c.swapped, color: '#8b5cf6' },
+        { key: 'off', label: 'Nghỉ (OFF)', value: c.off, color: '#f97316' },
+        { key: 'overdue', label: 'Quá ngày chưa tích', value: c.overdue, color: '#dc2626' },
+        { key: 'upcoming', label: 'Sắp tới (chưa đến ngày)', value: c.upcoming, color: '#cbd5e1' }
+      ];
+    },
+
+    statsBusiestDay() {
+      const wd = this.statsCur.weekdayDone;
+      const max = Math.max(...wd);
+      if (!max) return '—';
+      return ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'].filter((_, i) => wd[i] === max).join(', ') + ` (${max} buổi)`;
+    },
+
+    // Bảng chi tiết: chế độ Tháng = từng Job; Quý/Năm = từng tháng
+    statsTableRows() {
+      if (!this.stats) return [];
+      const today = this.stats.today || '';
+      if (this.statsMode === 'month') {
+        return this.statsJobRows.map(r => {
+          const counted = r.done + r.off + r.swapped + r.overdue;
+          return { ...r, key: 'j' + r.code, label: r.name, rate: counted ? Math.round(r.done * 100 / counted) : null };
+        });
+      }
+      return this.statsPeriodMonths.map(mo => {
+        const m = this.stats.months[mo - 1];
+        const a = this.statsFinish({ ...m, overdue: m.overduePlanned, weekdayDone: m.weekdayDone, jobs: {} });
+        return {
+          key: 'm' + mo, month: mo, label: `Tháng ${mo}`, current: today.startsWith(m.monthKey),
+          done: m.done, hours: m.hours, off: m.off, swapped: m.swapped, overdue: m.overduePlanned,
+          rate: a.rate, earned: m.earned, received: m.received
+        };
+      });
+    },
+
+    statsQuarterCards() {
+      const cards = [1, 2, 3, 4].map(q => ({ q, ...this.statsAggregate(this.stats, this.statsMonthsOf('quarter', q)) }));
+      const max = Math.max(1, ...cards.map(c => c.earned));
+      return cards.map(c => ({ ...c, share: Math.round(c.earned * 100 / max) }));
+    },
+
     // Màu đang được Job khác dùng (để đánh dấu, tránh 2 Job trùng màu)
     usedColorNames() {
       const map = {};
@@ -417,7 +534,14 @@ const app = createApp({
     mobileWeekDay: {
       immediate: true,
       handler(v) { this.quickCheck.day = v; }
-    }
+    },
+    // Thống kê: mở tab thì tải, đổi năm thì tải lại, đổi kỳ thì vẽ lại biểu đồ
+    activeTab(v) { if (v === 'stats') this.loadStats(); },
+    statsYear() { if (this.activeTab === 'stats') this.loadStats(true); },
+    statsMode() { this.$nextTick(() => this.renderStatsCharts()); },
+    statsMonth() { this.$nextTick(() => this.renderStatsCharts()); },
+    statsQuarter() { this.$nextTick(() => this.renderStatsCharts()); },
+    isMobile() { this.$nextTick(() => this.renderStatsCharts()); }
   },
 
   async mounted() {
@@ -644,6 +768,7 @@ const app = createApp({
         ApiClient.getPayroll(this.monthKey)
       ]);
       this.monthlyCells = cells;
+      this.stats = null;   // số liệu đổi -> tab Thống kê tải lại khi mở
       this.summary = summary;
       this.payroll = payroll;
       this.fitMonthlyRows();
@@ -1501,6 +1626,212 @@ const app = createApp({
       return false;
     },
 
+    // ===================== THỐNG KÊ THU NHẬP =====================
+    async loadStats(force = false) {
+      if (this.statsLoading) return;
+      if (!force && this.stats && this.stats.year === this.statsYear) {
+        this.$nextTick(() => this.renderStatsCharts());
+        return;
+      }
+      this.statsLoading = true;
+      try {
+        const [cur, prev] = await Promise.all([
+          ApiClient.getStats(this.statsYear),
+          ApiClient.getStats(this.statsYear - 1).catch(() => null)
+        ]);
+        this.stats = cur;
+        this.statsPrevYear = prev;
+      } catch (err) {
+        this.showError(err);
+      } finally {
+        this.statsLoading = false;
+      }
+      this.$nextTick(() => this.renderStatsCharts());
+    },
+
+    // Cộng dồn số liệu của các tháng (mảng số tháng 1..12) trong 1 năm
+    statsAggregate(yearData, months) {
+      const a = {
+        done: 0, planned: 0, overdue: 0, off: 0, swapped: 0, hours: 0, earned: 0, plannedValue: 0,
+        received: 0, teachingDays: 0, weekdayDone: [0, 0, 0, 0, 0, 0, 0], jobs: {}
+      };
+      if (!yearData) return this.statsFinish(a);
+      yearData.months.filter(m => months.includes(m.month)).forEach(m => {
+        a.done += m.done; a.planned += m.planned; a.overdue += m.overduePlanned; a.off += m.off;
+        a.swapped += m.swapped; a.hours += m.hours; a.earned += m.earned; a.plannedValue += m.plannedValue;
+        a.received += m.received; a.teachingDays += m.teachingDays;
+        m.weekdayDone.forEach((v, i) => { a.weekdayDone[i] += v; });
+        m.jobs.forEach(j => {
+          const t = a.jobs[j.jobCode] || (a.jobs[j.jobCode] = { done: 0, planned: 0, off: 0, swapped: 0, hours: 0, earned: 0, received: 0, overdue: 0 });
+          t.done += j.done; t.planned += j.planned; t.off += j.off; t.swapped += j.swapped;
+          t.hours += j.hours; t.earned += j.earned; t.received += j.received; t.overdue += j.overduePlanned || 0;
+        });
+      });
+      return this.statsFinish(a);
+    },
+
+    statsFinish(a) {
+      const counted = a.done + a.off + a.swapped + a.overdue;
+      a.rate = counted ? Math.round(a.done * 100 / counted) : null;
+      a.perSession = a.done ? Math.round(a.earned / a.done) : 0;
+      a.perHour = a.hours ? Math.round(a.earned / a.hours) : 0;
+      a.upcoming = a.planned - a.overdue;
+      a.totalShifts = a.done + a.planned + a.off + a.swapped;
+      return a;
+    },
+
+    statsMonthsOf(mode, q, m) {
+      if (mode === 'month') return [m];
+      if (mode === 'quarter') return [q * 3 - 2, q * 3 - 1, q * 3];
+      return [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+    },
+
+    statsShift(delta) {
+      if (this.statsMode === 'month') {
+        let m = this.statsMonth + delta, y = this.statsYear;
+        if (m < 1) { m = 12; y--; } else if (m > 12) { m = 1; y++; }
+        this.statsMonth = m; this.statsYear = y;
+      } else if (this.statsMode === 'quarter') {
+        let q = this.statsQuarter + delta, y = this.statsYear;
+        if (q < 1) { q = 4; y--; } else if (q > 4) { q = 1; y++; }
+        this.statsQuarter = q; this.statsYear = y;
+      } else {
+        this.statsYear += delta;
+      }
+    },
+
+    openStatsMonth(month) {
+      this.statsMode = 'month';
+      this.statsMonth = month;
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+
+    deltaText(cur, prev, isPercent = false) {
+      if (cur === null || prev === null || prev === undefined) return '';
+      if (isPercent) {
+        const d = cur - prev;
+        return d === 0 ? '= kỳ trước' : `${d > 0 ? '▲' : '▼'} ${Math.abs(d)} điểm %`;
+      }
+      if (!prev) return cur ? 'kỳ trước = 0' : '';
+      const p = Math.round((cur - prev) * 100 / prev);
+      return p === 0 ? '= kỳ trước' : `${p > 0 ? '▲' : '▼'} ${Math.abs(p)}%`;
+    },
+
+    deltaClass(cur, prev) {
+      if (cur === null || prev === null || prev === undefined || cur === prev) return 'flat';
+      return cur > prev ? 'up' : 'down';
+    },
+
+    fmtHours(h) {
+      const v = Math.round((h || 0) * 10) / 10;
+      return `${String(v).replace('.', ',')} giờ`;
+    },
+
+    shortMoney(v) {
+      const n = Math.abs(v || 0);
+      if (n >= 1e9) return (v / 1e9).toFixed(1).replace('.0', '').replace('.', ',') + ' tỷ';
+      if (n >= 1e6) return (v / 1e6).toFixed(1).replace('.0', '').replace('.', ',') + 'tr';
+      if (n >= 1e3) return Math.round(v / 1e3) + 'k';
+      return String(v || 0);
+    },
+
+    renderStatsCharts() {
+      if (this.activeTab !== 'stats' || !this.stats || typeof Chart === 'undefined') return;
+      (this._statsCharts || []).forEach(c => c.destroy());
+      this._statsCharts = [];
+      const ink = '#64748b', grid = '#eef1f6';
+      const money = v => this.shortMoney(v);
+      const tipMoney = ctx => `${ctx.dataset.label}: ${this.formatMoney(ctx.parsed.y ?? ctx.parsed)}`;
+      const base = {
+        responsive: true, maintainAspectRatio: false, animation: { duration: 250 },
+        plugins: { legend: { display: false }, tooltip: { backgroundColor: '#0f172a', padding: 10, cornerRadius: 8 } },
+        interaction: { mode: 'index', intersect: false }
+      };
+      const axisY = (fmt) => ({ beginAtZero: true, border: { display: false }, grid: { color: grid }, ticks: { color: ink, callback: fmt, maxTicksLimit: 6 } });
+      const axisX = { grid: { display: false }, border: { color: '#d5dce8' }, ticks: { color: ink } };
+
+      // 1) Thu nhập 12 tháng: Làm ra & Thực nhận, làm mờ các tháng ngoài kỳ đang xem
+      const sel = new Set(this.statsPeriodMonths);
+      const months = this.stats.months;
+      const colorOf = (hex, m) => (this.statsMode === 'year' || sel.has(m.month)) ? hex : hex + '40';
+      if (this.$refs.chartMonths) {
+        this._statsCharts.push(new Chart(this.$refs.chartMonths, {
+          type: 'bar',
+          data: {
+            labels: months.map(m => 'T' + m.month),
+            datasets: [
+              { label: 'Làm ra', data: months.map(m => m.earned), backgroundColor: months.map(m => colorOf('#2a78d6', m)), borderRadius: 4, borderSkipped: 'bottom', maxBarThickness: 26 },
+              { label: 'Thực nhận', data: months.map(m => m.received), backgroundColor: months.map(m => colorOf('#0f9f6e', m)), borderRadius: 4, borderSkipped: 'bottom', maxBarThickness: 26 }
+            ]
+          },
+          options: {
+            ...base,
+            datasets: { bar: { categoryPercentage: 0.7, barPercentage: 0.92 } },
+            scales: { x: axisX, y: axisY(money) },
+            plugins: { ...base.plugins, tooltip: { ...base.plugins.tooltip, callbacks: {
+              title: items => `Tháng ${items[0].dataIndex + 1}/${this.statsYear}`,
+              label: tipMoney,
+              afterBody: items => { const m = months[items[0].dataIndex]; return `${m.done} buổi đã dạy · ${this.fmtHours(m.hours)}`; }
+            } } },
+            onClick: (evt, els) => { if (els.length) this.openStatsMonth(els[0].index + 1); },
+            onHover: (evt, els) => { evt.native.target.style.cursor = els.length ? 'pointer' : 'default'; }
+          }
+        }));
+      }
+
+      // 2) Buổi đã dạy theo thứ
+      if (this.$refs.chartWeekday) {
+        const wd = this.statsCur.weekdayDone;
+        const max = Math.max(...wd);
+        this._statsCharts.push(new Chart(this.$refs.chartWeekday, {
+          type: 'bar',
+          data: {
+            labels: ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'],
+            datasets: [{ label: 'Buổi đã dạy', data: wd, backgroundColor: wd.map(v => v === max && v > 0 ? '#2a78d6' : '#9ec2f0'), borderRadius: 4, borderSkipped: 'bottom', maxBarThickness: 34 }]
+          },
+          options: {
+            ...base,
+            scales: { x: axisX, y: { ...axisY(v => Number.isInteger(v) ? v : ''), ticks: { color: ink, precision: 0, maxTicksLimit: 6 } } },
+            plugins: { ...base.plugins, tooltip: { ...base.plugins.tooltip, callbacks: { label: ctx => `${ctx.parsed.y} buổi đã dạy` } } }
+          }
+        }));
+      }
+
+      // 3) Lũy kế làm ra năm nay so với năm trước
+      if (this.$refs.chartCumulative) {
+        const cum = arr => { let s = 0; return arr.map(v => (s += v)); };
+        const curYear = this.statsYear, todayMonth = this.stats.today.startsWith(String(curYear)) ? Number(this.stats.today.slice(5, 7)) : 12;
+        const thisYear = cum(months.map(m => m.earned)).map((v, i) => (i + 1 <= todayMonth ? v : null));
+        const ds = [{ label: `Năm ${curYear}`, data: thisYear, borderColor: '#2a78d6', backgroundColor: '#2a78d6', borderWidth: 2, pointRadius: 3, pointHoverRadius: 5, tension: 0.25, spanGaps: false }];
+        if (this.statsPrevYear) {
+          ds.push({ label: `Năm ${curYear - 1}`, data: cum(this.statsPrevYear.months.map(m => m.earned)), borderColor: '#94a3b8', backgroundColor: '#94a3b8', borderDash: [5, 4], borderWidth: 2, pointRadius: 0, pointHoverRadius: 4, tension: 0.25 });
+        }
+        this._statsCharts.push(new Chart(this.$refs.chartCumulative, {
+          type: 'line',
+          data: { labels: months.map(m => 'T' + m.month), datasets: ds },
+          options: { ...base, scales: { x: axisX, y: axisY(money) },
+            plugins: { ...base.plugins, tooltip: { ...base.plugins.tooltip, callbacks: { label: tipMoney } } } }
+        }));
+      }
+    },
+
+    exportStatsCSV() {
+      const q = v => `"${String(v).replace(/"/g, '""')}"`;
+      const head = [this.statsMode === 'month' ? 'Job' : 'Ky', 'Da day', 'Gio', 'Nghi', 'Doi thay', 'Chua tich', 'Hoan thanh %', 'Lam ra', 'Thuc nhan', 'TB/buoi'];
+      const lines = ['﻿' + head.join(',')];
+      this.statsTableRows.forEach(r => lines.push([q(r.label), r.done, r.hours.toFixed(1), r.off, r.swapped, r.overdue, r.rate ?? '', r.earned, r.received, r.done ? Math.round(r.earned / r.done) : ''].join(',')));
+      const t = this.statsCur;
+      lines.push([q('TONG'), t.done, t.hours.toFixed(1), t.off, t.swapped, t.overdue, t.rate ?? '', t.earned, t.received, t.perSession].join(','));
+      const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `Thong_ke_${this.statsPeriodLabel.replace(/[^\w]+/g, '_')}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+      this.notify('Đã tải file CSV thống kê');
+    },
+
     // ===================== CHỐT CÔNG & THU TIỀN =====================
     payrollStatus(row) {
       const m = v => this.formatMoney(v);
@@ -1520,6 +1851,7 @@ const app = createApp({
     },
 
     async refreshPayroll() {
+      this.stats = null;
       this.payroll = await ApiClient.getPayroll(this.monthKey);
       await this.refreshOutstanding();
     },
