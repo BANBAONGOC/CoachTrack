@@ -7,6 +7,7 @@ namespace CoachTracker.Services.Interfaces;
 public interface IPayrollService
 {
     Task<PayrollMonthResponse> GetMonthAsync(string monthKey);
+    Task<OutstandingResponse> GetOutstandingAsync();
     Task<Payment> AddPaymentAsync(PaymentRequest request);
     Task<bool> UpdatePaymentAsync(string id, PaymentRequest request);
     Task<bool> DeletePaymentAsync(string id);

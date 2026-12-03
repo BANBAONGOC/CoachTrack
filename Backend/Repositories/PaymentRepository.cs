@@ -27,6 +27,11 @@ public class PaymentRepository : IPaymentRepository
             .ToListAsync();
     }
 
+    public async Task<List<Payment>> GetBeforeMonthAsync(string monthKey)
+    {
+        return await _context.Payments.Find(Mine & F.Lt(p => p.MonthKey, monthKey)).ToListAsync();
+    }
+
     public async Task<List<Payment>> GetByJobUntilAsync(string jobCode, string untilDateInclusive)
     {
         var filter = Mine & F.Eq(p => p.JobCode, jobCode) & F.Lte(p => p.Date, untilDateInclusive);

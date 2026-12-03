@@ -2234,3 +2234,39 @@ html.auth-lock body {
 .pay-choice button:first-child.active i { color: #16a34a; }
 .pay-choice button:last-child.active { border-color: #2563eb; background: #eff6ff; }
 .pay-choice button:last-child.active i { color: #2563eb; }
+
+/* Nhắc tiền tháng trước chưa nhận */
+.owed-box {
+    background: #fff7ed; border: 1px solid #fed7aa; border-radius: 16px;
+    padding: 12px 14px; margin-bottom: 14px;
+}
+.owed-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.owed-head > i { font-size: 1.15rem; color: #ea580c; }
+.owed-head strong { display: block; color: #9a3412; font-size: .95rem; }
+.owed-head span { font-size: .8rem; color: #c2410c; font-weight: 600; }
+.owed-item {
+    display: flex; align-items: center; gap: 10px; background: #fff;
+    border: 1px solid #fde3c8; border-left: 4px solid var(--job-color, #64748b);
+    border-radius: 12px; padding: 8px 10px; margin-top: 6px;
+}
+.owed-month {
+    border: 0; background: #ffedd5; color: #9a3412; font-weight: 800; font-size: .74rem;
+    border-radius: 8px; padding: 6px 8px; white-space: nowrap;
+}
+.owed-main { flex: 1 1 auto; min-width: 0; }
+.owed-job { font-weight: 700; color: #0f172a; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.owed-meta { display: flex; align-items: center; gap: 6px; font-size: .74rem; color: #64748b; margin-top: 2px; }
+.owed-meta .st-pill { font-size: .68rem; padding: 2px 7px; border-radius: 6px; font-weight: 700; }
+.owed-right { display: flex; align-items: center; gap: 10px; }
+.owed-right strong { color: #c2410c; white-space: nowrap; }
+.owed-badge {
+    display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px;
+    padding: 0 5px; margin-left: 6px; border-radius: 999px; background: #ef4444; color: #fff;
+    font-size: .68rem; font-weight: 800; font-style: normal; line-height: 1;
+}
+.m-bottom-nav button { position: relative; }
+.m-owed-badge { position: absolute; top: 2px; left: calc(50% + 6px); margin-left: 0; }
+@media (max-width: 767.98px) {
+    .owed-item { flex-wrap: wrap; }
+    .owed-right { width: 100%; justify-content: space-between; padding-left: 2px; }
+}

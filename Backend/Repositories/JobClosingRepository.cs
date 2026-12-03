@@ -25,6 +25,11 @@ public class JobClosingRepository : IJobClosingRepository
         return await _context.JobClosings.Find(Mine & F.Eq(c => c.MonthKey, monthKey)).ToListAsync();
     }
 
+    public async Task<List<JobClosing>> GetBeforeMonthAsync(string monthKey)
+    {
+        return await _context.JobClosings.Find(Mine & F.Lt(c => c.MonthKey, monthKey)).ToListAsync();
+    }
+
     public async Task<JobClosing?> GetAsync(string jobCode, string monthKey)
     {
         return await _context.JobClosings

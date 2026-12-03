@@ -35,6 +35,14 @@ public class MonthlyCellRepository : IMonthlyCellRepository
             .ToListAsync();
     }
 
+    /// <summary>Các ca ĐÃ DẠY của các tháng trước monthKey.</summary>
+    public async Task<List<MonthlyCell>> GetDoneBeforeMonthAsync(string monthKey)
+    {
+        return await _context.MonthlyCells
+            .Find(Mine & F.Eq(x => x.Status, "DONE") & F.Lt(x => x.MonthKey, monthKey))
+            .ToListAsync();
+    }
+
     public async Task<MonthlyCell?> FindAsync(string date, string session, int slotIndex)
     {
         return await _context.MonthlyCells.Find(CellFilter(date, session, slotIndex)).FirstOrDefaultAsync();

@@ -25,6 +25,13 @@ public class PayrollController : ControllerBase
         return Ok(await _payrollService.GetMonthAsync(MonthKeyHelper.Normalize(monthKey)));
     }
 
+    // Các tháng trước còn tiền chưa nhận (để nhắc)
+    [HttpGet("outstanding")]
+    public async Task<ActionResult<OutstandingResponse>> GetOutstanding()
+    {
+        return Ok(await _payrollService.GetOutstandingAsync());
+    }
+
     [HttpPost("payments")]
     public async Task<ActionResult<Payment>> AddPayment([FromBody] PaymentRequest request)
     {

@@ -164,6 +164,11 @@ const ApiClient = {
   },
 
   // ===================== CHỐT CÔNG & THU TIỀN =====================
+  // Các tháng trước còn tiền chưa nhận
+  getOutstanding() {
+    return apiRequest('/payroll/outstanding');
+  },
+
   getPayroll(monthKey) {
     return apiRequest(`/payroll?monthKey=${encodeURIComponent(monthKey)}`);
   },

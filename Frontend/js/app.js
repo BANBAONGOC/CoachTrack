@@ -132,6 +132,7 @@ const app = createApp({
       // Chốt công & thu tiền
       payroll: { isClosed: false, closedAt: null, rows: [], payments: [], totalExpected: 0, totalReceived: 0, totalOutstanding: 0 },
       payrollShowAll: false,
+      outstanding: { totalOutstanding: 0, items: [] },   // tháng trước chưa nhận tiền
       paymentEditor: { show: false, id: null, jobCode: '', date: '', amount: 0, method: 'TRANSFER', note: '', sessions: 0 },
       closeEditor: { show: false, row: null, amount: 0, note: '' },
       payEditor: { show: false, row: null, mode: '', amount: 0, date: '', method: 'TRANSFER', note: '' },
@@ -595,6 +596,12 @@ const app = createApp({
         this.fitWeeklyRows();
         await this.refreshMonthly();
         this.backendConnected = true;
+        await this.refreshOutstanding();
+        // Nhắc 1 lần khi mở app
+        if (!this._outstandingNotified && this.outstanding.items.length) {
+          this._outstandingNotified = true;
+          this.notify(`Còn ${this.outstanding.items.length} khoản của tháng trước chưa nhận: ${this.formatMoney(this.outstanding.totalOutstanding)}. Xem ở tab Thu tiền.`, true);
+        }
 
         if (!this.jobMap[this.activeBrush] && this.activeBrush !== 'ERASER') {
           this.activeBrush = this.jobs.length ? this.jobs[0].code : '';
@@ -1464,6 +1471,7 @@ const app = createApp({
       const row = this.payroll.rows.find(r => r.jobCode === e.row.jobCode);
       if (row && row.stage === 'PAID') this.notify(`${row.jobName}: đã nhận đủ — chuyển sang Đã thanh toán`);
       else if (row) this.notify(`${row.jobName}: đã nhận ${this.formatMoney(row.paidAmount)}, còn ${this.formatMoney(row.outstandingAmount)}`);
+      else this.notify(`Đã ghi nhận ${this.formatMoney(e.amount)} cho ${e.row.jobName}`);
     },
 
     payPercent(row) {
@@ -1513,6 +1521,58 @@ const app = createApp({
 
     async refreshPayroll() {
       this.payroll = await ApiClient.getPayroll(this.monthKey);
+      await this.refreshOutstanding();
+    },
+
+    // ---- Nhắc tiền chưa nhận của các tháng trước ----
+    async refreshOutstanding() {
+      try {
+        this.outstanding = await ApiClient.getOutstanding();
+      } catch (err) {
+        // Backend cũ chưa có API này thì bỏ qua, không làm hỏng trang
+        this.outstanding = { totalOutstanding: 0, items: [] };
+      }
+    },
+
+    formatMonthKey(mk) {
+      const [y, m] = (mk || '').split('-');
+      return `${m}/${y}`;
+    },
+
+    outstandingStageLabel(it) {
+      if (it.stage === 'OPEN') return { text: 'Chưa chốt công', cls: 'st-gray' };
+      if (it.stage === 'PARTIAL') return { text: `Đã nhận ${this.formatMoney(it.paidAmount)}`, cls: 'st-amber' };
+      return { text: 'Chờ thanh toán', cls: 'st-red' };
+    },
+
+    async goToPayrollMonth(monthKey) {
+      this.activeTab = 'payroll';
+      if (this.monthKey !== monthKey) {
+        this.monthKey = monthKey;
+        this.summaryWeekFilter = 'ALL';
+        this.highlightedJobCode = null;
+        await this.refreshMonthly();
+        this.ensureMobileDateInMonth();
+      }
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+
+    // Bấm trên khung nhắc: đã chốt -> xác nhận nhận tiền; chưa chốt -> mở hộp chốt công tháng đó
+    async actOutstanding(it) {
+      if (it.stage === 'OPEN') {
+        await this.goToPayrollMonth(it.monthKey);
+        const row = (this.payroll.rows || []).find(r => r.jobCode === it.jobCode);
+        if (row) this.openCloseJobModal(row);
+        return;
+      }
+      this.openPayModal({
+        jobCode: it.jobCode,
+        jobName: `${it.jobName} (tháng ${this.formatMonthKey(it.monthKey)})`,
+        closingId: it.closingId,
+        closedAmount: it.amount,
+        paidAmount: it.paidAmount,
+        outstandingAmount: it.outstandingAmount
+      });
     },
 
     openPaymentModal(jobCode = null, payment = null) {

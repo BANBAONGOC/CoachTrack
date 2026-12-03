@@ -113,6 +113,59 @@ public class PayrollService : IPayrollService
         };
     }
 
+    /// <summary>
+    /// Các khoản tiền của những tháng TRƯỚC tháng hiện tại còn chưa nhận đủ:
+    /// Job đã chốt mà chưa trả hết, hoặc Job trả sau đã dạy nhưng quên chốt công.
+    /// </summary>
+    public async Task<OutstandingResponse> GetOutstandingAsync()
+    {
+        var current = VnTime.Now.ToString("yyyy-MM");
+        var jobs = (await _jobRepo.GetAllAsync()).ToDictionary(j => j.Code);
+        var closings = await _jobClosingRepo.GetBeforeMonthAsync(current);
+        var payments = await _paymentRepo.GetBeforeMonthAsync(current);
+        var doneCells = await _monthlyRepo.GetDoneBeforeMonthAsync(current);
+        var items = new List<OutstandingItemDto>();
+
+        // 1) Đã chốt nhưng chưa nhận đủ
+        foreach (var c in closings)
+        {
+            if (!jobs.TryGetValue(c.JobCode, out var job)) continue;
+            var paid = payments.Where(p => p.JobCode == c.JobCode && p.MonthKey == c.MonthKey && p.Sessions == 0).Sum(p => p.Amount);
+            if (paid >= c.Amount) continue;
+            items.Add(new OutstandingItemDto
+            {
+                MonthKey = c.MonthKey, JobCode = job.Code, JobName = job.Name, ColorHex = job.ColorHex,
+                Stage = paid > 0 ? "PARTIAL" : "PENDING", ClosingId = c.Id, DoneCount = c.DoneCount,
+                Amount = c.Amount, PaidAmount = paid, OutstandingAmount = c.Amount - paid
+            });
+        }
+
+        // 2) Job trả sau đã dạy nhưng chưa chốt công (và chưa nhận đủ tiền)
+        var closedKeys = closings.Select(c => c.MonthKey + "|" + c.JobCode).ToHashSet();
+        foreach (var g in doneCells.GroupBy(c => (c.MonthKey, c.JobCode)))
+        {
+            if (closedKeys.Contains(g.Key.MonthKey + "|" + g.Key.JobCode)) continue;
+            if (!jobs.TryGetValue(g.Key.JobCode, out var job) || job.PaymentType == "PREPAID") continue;
+            var amount = g.Sum(c => c.Price > 0 ? c.Price : job.DefaultPrice);
+            var paid = payments.Where(p => p.JobCode == job.Code && p.MonthKey == g.Key.MonthKey && p.Sessions == 0).Sum(p => p.Amount);
+            if (amount <= 0 || paid >= amount) continue;
+            items.Add(new OutstandingItemDto
+            {
+                MonthKey = g.Key.MonthKey, JobCode = job.Code, JobName = job.Name, ColorHex = job.ColorHex,
+                Stage = "OPEN", DoneCount = g.Count(),
+                Amount = amount, PaidAmount = paid, OutstandingAmount = amount - paid
+            });
+        }
+
+        items = items.OrderBy(i => i.MonthKey).ThenBy(i => i.JobName).ToList();
+        return new OutstandingResponse
+        {
+            CurrentMonthKey = current,
+            TotalOutstanding = items.Sum(i => i.OutstandingAmount),
+            Items = items
+        };
+    }
+
     public async Task<Payment> AddPaymentAsync(PaymentRequest req)
     {
         var payment = new Payment();
