@@ -13,8 +13,10 @@ using Microsoft.IdentityModel.Tokens;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Cổng 5000, nhận kết nối cả từ máy khác trong cùng wifi (điện thoại)
-builder.WebHost.UseUrls("http://0.0.0.0:5000");
+// Chạy trên máy: cổng 5000, nhận kết nối cả từ điện thoại cùng wifi.
+// Chạy trên server (Render...): server tự cấp cổng qua biến môi trường PORT.
+var port = Environment.GetEnvironmentVariable("PORT") ?? "5000";
+builder.WebHost.UseUrls($"http://0.0.0.0:{port}");
 
 // 1. Đăng ký Controllers & Swagger
 builder.Services.AddControllers(options =>

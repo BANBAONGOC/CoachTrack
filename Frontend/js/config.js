@@ -1,5 +1,14 @@
 // Cấu hình chung của Frontend
-// Backend C# (.NET 8 Web API) chạy cổng 5000 trên CÙNG máy với trang web.
-// Tự lấy tên máy từ thanh địa chỉ nên mở bằng localhost (máy tính)
-// hay bằng IP như 192.168.1.5 (điện thoại cùng wifi) đều gọi đúng Backend.
-const API_BASE_URL = `${window.location.protocol}//${window.location.hostname || 'localhost'}:5000/api`;
+
+// Địa chỉ Backend khi web chạy trên mạng (Vercel...). Điền sau khi đưa Backend lên Render,
+// VD: 'https://coachtrack-api.onrender.com/api'
+const PRODUCTION_API_URL = '';
+
+// Chạy trên máy (localhost) hoặc điện thoại cùng wifi (192.168.x.x): Backend ở cổng 5000 cùng máy.
+const _host = window.location.hostname || 'localhost';
+const _isLocal = _host === 'localhost' || _host === '127.0.0.1'
+  || /^(192\.168|10\.|172\.(1[6-9]|2\d|3[01]))\./.test(_host);
+
+const API_BASE_URL = (_isLocal || !PRODUCTION_API_URL)
+  ? `${window.location.protocol}//${_host}:5000/api`
+  : PRODUCTION_API_URL.replace(/\/+$/, '');
