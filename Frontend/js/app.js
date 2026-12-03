@@ -1,0 +1,1653 @@
+// =========================================================
+// Lịch Dạy & Chấm Công Cá Nhân — Vue 3 (Options API)
+// Toàn bộ dữ liệu đọc/ghi qua Backend C# + MongoDB (js/services/api.js)
+// =========================================================
+const { createApp } = Vue;
+
+const WEEK_DAYS = [
+  { index: 2, label: 'T2' },
+  { index: 3, label: 'T3' },
+  { index: 4, label: 'T4' },
+  { index: 5, label: 'T5' },
+  { index: 6, label: 'T6' },
+  { index: 7, label: 'T7' },
+  { index: 8, label: 'CN' }
+];
+const DAY_NAMES_UPPER = ['CHỦ NHẬT', 'THỨ HAI', 'THỨ BA', 'THỨ TƯ', 'THỨ NĂM', 'THỨ SÁU', 'THỨ BẢY'];
+
+// Bảng màu gợi ý khi tạo Job
+const PRESET_COLORS = [
+  { bg: '#3B78E7', text: '#FFFFFF' },
+  { bg: '#00C853', text: '#FFFFFF' },
+  { bg: '#B83227', text: '#FFFFFF' },
+  { bg: '#FF9800', text: '#FFFFFF' },
+  { bg: '#4DD0E1', text: '#0F172A' },
+  { bg: '#E040FB', text: '#FFFFFF' },
+  { bg: '#7CB342', text: '#FFFFFF' },
+  { bg: '#6366F1', text: '#FFFFFF' }
+];
+
+// "7h-8h30", "16h30-18h", "17:10-18:10" -> { startMins, endMins }
+function parseVietnameseTimeRange(str) {
+  if (!str) return null;
+  const cleaned = str.toLowerCase().replace(/\s+/g, '').replace(/:/g, 'h').replace(/–/g, '-');
+  const parts = cleaned.split('-');
+  if (parts.length !== 2) return null;
+  const parseSide = s => {
+    const m = s.match(/^(\d{1,2})h(\d{1,2})?$/);
+    if (!m) return null;
+    const h = parseInt(m[1], 10);
+    const mi = m[2] ? parseInt(m[2], 10) : 0;
+    if (h > 23 || mi > 59) return null;
+    return h * 60 + mi;
+  };
+  const startMins = parseSide(parts[0]);
+  const endMins = parseSide(parts[1]);
+  if (startMins === null || endMins === null || endMins <= startMins) return null;
+  return { startMins, endMins };
+}
+
+// Làm tối màu Job để dùng làm màu chữ trên nền nhạt (màu sáng như vàng/xanh nhạt vẫn đọc được)
+function readableShade(hex) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex || '');
+  if (!m) return '#334155';
+  const n = parseInt(m[1], 16);
+  let r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+  const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  const k = lum > 0.6 ? 0.45 : lum > 0.45 ? 0.65 : 0.85; // màu càng sáng càng làm tối nhiều
+  r = Math.round(r * k); g = Math.round(g * k); b = Math.round(b * k);
+  return '#' + [r, g, b].map(x => x.toString(16).padStart(2, '0')).join('');
+}
+
+// Thời điểm kết thúc ca: có giờ => ngày + giờ kết thúc; không có giờ => đầu ngày đó
+function shiftEnd(dateStr, displayText) {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const day = new Date(y, m - 1, d, 0, 0, 0);
+  const r = parseVietnameseTimeRange(displayText);
+  if (!r) return { end: day, hasTime: false };
+  return { end: new Date(y, m - 1, d, Math.floor(r.endMins / 60), r.endMins % 60, 0), hasTime: true };
+}
+
+// Ca nối tiếp (17h30 == 17h30) KHÔNG tính là trùng
+function rangesOverlap(a, b) {
+  return a.startMins < b.endMins && b.startMins < a.endMins;
+}
+
+function todayStr() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function currentMonthKey() {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+}
+
+const app = createApp({
+  data() {
+    return {
+      // Tài khoản đăng nhập
+      authUser: null,
+      authChecked: false,
+      authMode: 'login',            // 'login' | 'register'
+      authBusy: false,
+      authError: '',
+      authShowPass: false,
+      authForm: { username: '', password: '', password2: '', displayName: '', remember: true },
+      accountModal: { show: false, busy: false, error: '', displayName: '', currentPassword: '', newPassword: '', newPassword2: '' },
+
+      loading: true,
+      backendConnected: false,
+      backendError: '',
+      toastText: '',
+      toastIsError: false,
+
+      activeTab: 'weekly',
+      hideSunday: false,
+      activeBrush: '',            // mã Job đang chọn, hoặc 'ERASER'
+      presetColors: PRESET_COLORS,
+
+      jobs: [],
+      weeklySlots: [],
+      weeklyRows: { SANG: 3, CHIEU: 3 },
+
+      monthKey: currentMonthKey(),
+      monthlyCells: [],
+      monthlyRows: { SANG: 3, CHIEU: 3 },
+      summaryWeekFilter: 'ALL',
+      summary: { breakdown: [], totalDoneShifts: 0, totalActiveShifts: 0, totalActualIncome: 0, totalProjectedIncome: 0 },
+      highlightedJobCode: null,
+
+      quickCheck: { day: 2, timeRange: '', jobCode: '', venue: '' },
+
+      // Chốt công & thu tiền
+      payroll: { isClosed: false, closedAt: null, rows: [], payments: [], totalExpected: 0, totalReceived: 0, totalOutstanding: 0 },
+      payrollShowAll: false,
+      paymentEditor: { show: false, id: null, jobCode: '', date: '', amount: 0, method: 'TRANSFER', note: '', sessions: 0 },
+      closeEditor: { show: false, row: null, amount: 0, note: '' },
+      payEditor: { show: false, row: null, amount: 0, date: '', method: 'TRANSFER', note: '' },
+
+      // Modal
+      weeklyEditor: { show: false, day: 2, session: 'SANG', slotIdx: 0, jobCode: '', timeText: '', venue: '' },
+      monthlyEditor: { show: false, date: '', displayDate: '', session: 'SANG', slotIdx: 0, jobCode: '', label: '', price: 0, status: 'PLANNED', venue: '', note: '', substituteName: '' },
+      jobEditor: { show: false, id: null, code: '', name: '', color: '#3B78E7', textColor: '#FFFFFF', defaultTime: '', defaultVenue: '', defaultRate: 0, sortOrder: 0, paymentType: 'POSTPAID' },
+      syncModal: { show: false, mode: 'SYNC', removeAllStale: false },
+      editMode: false,
+      showHelp: false,
+
+      // ===== Giao diện điện thoại =====
+      forceDesktop: (() => { try { return localStorage.getItem('ct_force_desktop') === '1'; } catch { return false; } })(),
+      isMobile: window.innerWidth < 768,
+      isSmallScreen: window.innerWidth < 768,
+      mMonthMode: 'day',      // 'day' = theo ngày, 'grid' = cả tháng
+      mWeekMode: 'day',       // 'day' = theo thứ, 'grid' = cả tuần
+      mobileDate: todayStr(),                 // ngày đang xem ở tab Tháng
+      mobileWeekDay: (() => { const g = new Date().getDay(); return g === 0 ? 8 : g + 1; })(),
+      mAdd: { show: false, mode: 'monthly', jobCode: '', timeText: '', venue: '', note: '' },
+      nowTick: Date.now(),      // cập nhật mỗi phút để nút chấm công tự mở khi tới giờ          // Bảng chỉ xem; bấm "Sửa bảng" mới hiện cọ Job và cho tô ô
+      viewHintShown: false,
+      dupModal: { show: false, sourceWeek: 1, targetWeek: 2 },
+      confirmModal: { show: false, title: '', message: '', onOk: null }
+    };
+  },
+
+  computed: {
+    jobMap() {
+      const map = {};
+      this.jobs.forEach(j => { map[j.code] = j; });
+      return map;
+    },
+
+    // ===================== TAB TUẦN =====================
+    visibleWeekCols() {
+      return this.hideSunday ? WEEK_DAYS.filter(d => d.index !== 8) : WEEK_DAYS;
+    },
+
+    weeklyIndex() {
+      const map = {};
+      this.weeklySlots.forEach(s => { map[`${s.dayOfWeekIndex}|${s.session}|${s.slotIndex}`] = s; });
+      return map;
+    },
+
+    weeklyConflictKeys() {
+      const conflicted = new Set();
+      WEEK_DAYS.forEach(day => {
+        const entries = this.weeklySlots
+          .filter(s => s.dayOfWeekIndex === day.index)
+          .map(s => ({ key: `${s.dayOfWeekIndex}|${s.session}|${s.slotIndex}`, range: parseVietnameseTimeRange(s.displayText) }))
+          .filter(e => e.range);
+        for (let a = 0; a < entries.length; a++) {
+          for (let b = a + 1; b < entries.length; b++) {
+            if (rangesOverlap(entries[a].range, entries[b].range)) {
+              conflicted.add(entries[a].key);
+              conflicted.add(entries[b].key);
+            }
+          }
+        }
+      });
+      return conflicted;
+    },
+
+    weeklyConflictsList() {
+      const days = new Set();
+      this.weeklyConflictKeys.forEach(k => {
+        const idx = Number(k.split('|')[0]);
+        days.add(WEEK_DAYS.find(d => d.index === idx).label);
+      });
+      return Array.from(days);
+    },
+
+    quickCheckResult() {
+      const parsed = parseVietnameseTimeRange(this.quickCheck.timeRange);
+      if (!parsed) return { valid: false };
+      const session = parsed.startMins < 12 * 60 ? 'SANG' : 'CHIEU';
+      const sessionLabel = session === 'SANG' ? 'Buổi Sáng' : 'Buổi Chiều';
+      let conflict = null;
+      this.weeklySlots
+        .filter(s => s.dayOfWeekIndex === Number(this.quickCheck.day))
+        .forEach(s => {
+          const r = parseVietnameseTimeRange(s.displayText);
+          if (r && rangesOverlap(parsed, r)) {
+            conflict = { jobName: this.getJobName(s.jobCode), timeText: s.displayText };
+          }
+        });
+      return { valid: true, conflict, session, sessionLabel };
+    },
+
+    // ===================== TAB THÁNG =====================
+    todayStr() { return todayStr(); },
+
+    selectedYear() { return Number(this.monthKey.split('-')[0]); },
+    selectedMonth() { return Number(this.monthKey.split('-')[1]); },
+    monthLabel() { return `${String(this.selectedMonth).padStart(2, '0')}/${this.selectedYear}`; },
+
+    monthDays() {
+      const year = this.selectedYear;
+      const month = this.selectedMonth;
+      const daysInMonth = new Date(year, month, 0).getDate();
+      const firstDow = new Date(year, month - 1, 1).getDay();
+      const list = [];
+      for (let d = 1; d <= daysInMonth; d++) {
+        const dateObj = new Date(year, month - 1, d);
+        const mm = String(month).padStart(2, '0');
+        const dd = String(d).padStart(2, '0');
+        list.push({
+          dateStr: `${year}-${mm}-${dd}`,
+          displayFull: `${dd}/${mm}/${year}`,
+          jsDay: dateObj.getDay(),
+          dayUpper: DAY_NAMES_UPPER[dateObj.getDay()],
+          weekNum: Math.floor((d - 1 + firstDow) / 7) + 1,  // Tuần lịch CN → T7 (khớp với Backend)
+          isToday: `${year}-${mm}-${dd}` === todayStr()
+        });
+      }
+      return list;
+    },
+
+    monthWeeks() {
+      const groups = [];
+      this.monthDays.forEach(d => {
+        let g = groups[groups.length - 1];
+        if (!g || g.weekNum !== d.weekNum) {
+          g = { weekNum: d.weekNum, days: [] };
+          groups.push(g);
+        }
+        g.days.push(d);
+      });
+      return groups;
+    },
+
+    monthlyIndex() {
+      const map = {};
+      this.monthlyCells.forEach(c => { map[`${c.date}|${c.session}|${c.slotIndex}`] = c; });
+      return map;
+    },
+
+    // Bảng tổng kết: chỉ hiện Job có ca trong phạm vi đang lọc
+    payrollRows() {
+      return (this.summary.breakdown || [])
+        .filter(r => r.doneCount > 0 || r.plannedCount > 0 || r.swappedCount > 0)
+        .map(r => ({
+          jobCode: r.jobCode,
+          name: r.jobName,
+          color: r.colorHex,
+          textColor: r.textColorHex,
+          defaultRate: r.defaultPrice,
+          doneCount: r.doneCount,
+          plannedCount: r.plannedCount,
+          swappedCount: r.swappedCount || 0,
+          doneMoney: r.actualIncome,
+          allMoney: r.projectedIncome
+        }));
+    },
+
+    // Bảng chốt công: mặc định chỉ hiện Job có phát sinh trong tháng
+    payrollVisibleRows() {
+      const rows = this.payroll.rows || [];
+      return this.payrollShowAll ? rows : rows.filter(r => r.status !== 'NONE');
+    },
+
+    // ===== Điện thoại =====
+    allWeekDays() {
+      return WEEK_DAYS;
+    },
+
+    monthlyByDate() {
+      const map = {};
+      this.monthlyCells.forEach(c => { (map[c.date] || (map[c.date] = [])).push(c); });
+      Object.values(map).forEach(list => list.sort((a, b) => this.cellSortKey(a) - this.cellSortKey(b)));
+      return map;
+    },
+
+    // Lịch tháng dạng ô cho điện thoại: tuần bắt đầu Thứ 2
+    calendarWeeks() {
+      const offset = (new Date(this.selectedYear, this.selectedMonth - 1, 1).getDay() + 6) % 7;
+      const cells = Array(offset).fill(null).concat(this.monthDays);
+      while (cells.length % 7) cells.push(null);
+      const rows = [];
+      for (let i = 0; i < cells.length; i += 7) rows.push(cells.slice(i, i + 7));
+      return rows;
+    },
+
+    mobileDayCells() {
+      return this.monthlyCells
+        .filter(c => c.date === this.mobileDate)
+        .slice()
+        .sort((a, b) => this.cellSortKey(a) - this.cellSortKey(b));
+    },
+
+    mobileDayInfo() {
+      const d = this.monthDays.find(x => x.dateStr === this.mobileDate);
+      return d || null;
+    },
+
+    mobileWeekSlots() {
+      return this.weeklySlots
+        .filter(s => s.dayOfWeekIndex === this.mobileWeekDay)
+        .slice()
+        .sort((a, b) => this.cellSortKey(a) - this.cellSortKey(b));
+    },
+
+    // Số ca từng ngày để vẽ chấm trên dải ngày
+    mobileDayStats() {
+      const map = {};
+      this.monthlyCells.forEach(c => {
+        const s = map[c.date] || (map[c.date] = { total: 0, done: 0, overdue: 0 });
+        if (c.status === 'OFF' || c.status === 'SWAPPED') return;
+        s.total++;
+        if (c.status === 'DONE') s.done++;
+        else if (c.date < this.todayStr) s.overdue++;
+      });
+      return map;
+    },
+
+    mobileWeekCounts() {
+      const map = {};
+      this.weeklySlots.forEach(s => { map[s.dayOfWeekIndex] = (map[s.dayOfWeekIndex] || 0) + 1; });
+      return map;
+    },
+
+    // 3 mục chốt công
+    openRows() {
+      return (this.payroll.rows || []).filter(r =>
+        r.stage === 'OPEN' && (this.payrollShowAll || r.doneCount > 0 || r.plannedCount > 0 || r.suggestedAmount > 0));
+    },
+
+    pendingRows() {
+      return (this.payroll.rows || []).filter(r => r.stage === 'PENDING' || r.stage === 'PARTIAL');
+    },
+
+    paidRows() {
+      return (this.payroll.rows || []).filter(r => r.stage === 'PAID');
+    },
+
+    closedJobCodes() {
+      return new Set((this.payroll.rows || []).filter(r => r.stage !== 'OPEN').map(r => r.jobCode));
+    },
+
+    paymentEditorJob() {
+      return this.jobMap[this.paymentEditor.jobCode] || null;
+    },
+
+    payrollTotals() {
+      return this.payrollRows.reduce((acc, r) => {
+        acc.doneCount += r.doneCount;
+        acc.plannedCount += r.plannedCount;
+        acc.swappedCount += r.swappedCount;
+        acc.doneMoney += r.doneMoney;
+        acc.allMoney += r.allMoney;
+        return acc;
+      }, { doneCount: 0, plannedCount: 0, swappedCount: 0, doneMoney: 0, allMoney: 0 });
+    }
+  },
+
+  watch: {
+    // Chưa đăng nhập: khóa cuộn trang, màn đăng nhập cố định theo màn hình
+    authUser: {
+      immediate: true,
+      handler(v) { document.documentElement.classList.toggle('auth-lock', !v); }
+    },
+    // Điện thoại: ô "Khách hỏi có rảnh không" theo thứ đang chọn
+    mobileWeekDay: {
+      immediate: true,
+      handler(v) { this.quickCheck.day = v; }
+    }
+  },
+
+  async mounted() {
+    this.applyViewport();
+    this._onResize = () => {
+      if (!this.forceDesktop) this.isSmallScreen = window.innerWidth < 768;
+      this.isMobile = this.isSmallScreen && !this.forceDesktop;
+    };
+    this._onResize();
+    window.addEventListener('resize', this._onResize);
+
+    // Token hết hạn giữa chừng -> về màn đăng nhập
+    this._onUnauthorized = (e) => {
+      if (!this.authUser) return;
+      try { sessionStorage.setItem('ct_flash', e.detail || 'Phiên đăng nhập đã hết hạn, hãy đăng nhập lại.'); } catch { /* bỏ qua */ }
+      AuthStore.clear();
+      window.location.reload();
+    };
+    window.addEventListener('ct-unauthorized', this._onUnauthorized);
+
+    try {
+      const flash = sessionStorage.getItem('ct_flash');
+      if (flash) { this.authError = flash; sessionStorage.removeItem('ct_flash'); }
+    } catch { /* bỏ qua */ }
+
+    if (AuthStore.get()) {
+      try {
+        this.authUser = await ApiClient.getMe();
+      } catch (err) {
+        if (err.status === 401) AuthStore.clear();
+        this.authError = err.message || 'Không kiểm tra được đăng nhập';
+      }
+    }
+    this.authChecked = true;
+    if (!this.authUser) this.authForm.username = AuthStore.getLastUsername();
+
+    if (this.authUser) {
+      await this.loadAllData();
+      this.ensureMobileDateInMonth();
+    }
+    this._clock = setInterval(() => { this.nowTick = Date.now(); }, 60 * 1000);
+  },
+
+  beforeUnmount() {
+    window.removeEventListener('resize', this._onResize);
+    window.removeEventListener('ct-unauthorized', this._onUnauthorized);
+    clearInterval(this._clock);
+  },
+
+  methods: {
+    // ===================== TÀI KHOẢN =====================
+    switchAuthMode(mode) {
+      this.authMode = mode;
+      this.authError = '';
+      this.authForm.password = '';
+      this.authForm.password2 = '';
+    },
+
+    async submitAuth() {
+      const f = this.authForm;
+      const username = (f.username || '').trim();
+      this.authError = '';
+      if (!username || !f.password) {
+        this.authError = 'Nhập tên đăng nhập và mật khẩu.';
+        return;
+      }
+      if (this.authMode === 'register') {
+        if (!/^[a-zA-Z0-9._]{3,30}$/.test(username)) {
+          this.authError = 'Tên đăng nhập 3–30 ký tự, chỉ gồm chữ không dấu, số, dấu chấm hoặc gạch dưới.';
+          return;
+        }
+        if (f.password.length < 6) {
+          this.authError = 'Mật khẩu tối thiểu 6 ký tự.';
+          return;
+        }
+        if (f.password !== f.password2) {
+          this.authError = 'Mật khẩu nhập lại không khớp.';
+          return;
+        }
+      }
+
+      this.authBusy = true;
+      try {
+        const res = this.authMode === 'register'
+          ? await ApiClient.register(username, f.password, (f.displayName || '').trim(), f.remember)
+          : await ApiClient.login(username, f.password, f.remember);
+        AuthStore.set(res.token, f.remember);
+        AuthStore.setLastUsername(f.remember ? res.user.username : '');
+        this.authUser = res.user;
+        this.authForm = { username: '', password: '', password2: '', displayName: '', remember: f.remember };
+        await this.loadAllData();
+        this.ensureMobileDateInMonth();
+        if (res.claimedRecords > 0) {
+          this.notify(`Chào ${res.user.displayName}! Dữ liệu cũ đã được chuyển vào tài khoản của bạn.`);
+        } else {
+          this.notify(this.authMode === 'register' ? `Tạo tài khoản thành công. Chào ${res.user.displayName}!` : `Chào ${res.user.displayName}!`);
+        }
+      } catch (err) {
+        this.authError = err.message || 'Có lỗi xảy ra';
+      } finally {
+        this.authBusy = false;
+      }
+    },
+
+    logout() {
+      AuthStore.clear();
+      // Tải lại trang để xóa sạch dữ liệu của tài khoản cũ khỏi màn hình
+      window.location.reload();
+    },
+
+    openAccountModal() {
+      this.accountModal = {
+        show: true, busy: false, error: '',
+        displayName: this.authUser ? this.authUser.displayName : '',
+        currentPassword: '', newPassword: '', newPassword2: ''
+      };
+    },
+
+    async saveAccount() {
+      const m = this.accountModal;
+      m.error = '';
+      const name = (m.displayName || '').trim();
+      const wantsPassword = m.currentPassword || m.newPassword || m.newPassword2;
+      if (!name) { m.error = 'Nhập tên hiển thị.'; return; }
+      if (wantsPassword) {
+        if (!m.currentPassword) { m.error = 'Nhập mật khẩu hiện tại.'; return; }
+        if ((m.newPassword || '').length < 6) { m.error = 'Mật khẩu mới tối thiểu 6 ký tự.'; return; }
+        if (m.newPassword !== m.newPassword2) { m.error = 'Mật khẩu mới nhập lại không khớp.'; return; }
+      }
+      m.busy = true;
+      try {
+        if (name !== this.authUser.displayName) {
+          this.authUser = await ApiClient.updateProfile(name);
+        }
+        if (wantsPassword) {
+          await ApiClient.changePassword(m.currentPassword, m.newPassword);
+        }
+        m.show = false;
+        this.notify(wantsPassword ? 'Đã lưu tài khoản và đổi mật khẩu.' : 'Đã lưu tài khoản.');
+      } catch (err) {
+        m.error = err.message || 'Có lỗi xảy ra';
+      } finally {
+        m.busy = false;
+      }
+    },
+
+    // ===================== CHUNG =====================
+    notify(msg, isError = false) {
+      this.toastText = msg;
+      this.toastIsError = isError;
+      setTimeout(() => {
+        if (this.toastText === msg) this.toastText = '';
+      }, isError ? 5000 : 2500);
+    },
+
+    showError(err) {
+      console.error(err);
+      if (err && err.isNetworkError) {
+        this.backendConnected = false;
+        this.backendError = err.message;
+      }
+      this.notify(err && err.message ? err.message : 'Có lỗi xảy ra', true);
+    },
+
+    formatMoney(num) {
+      return new Intl.NumberFormat('vi-VN').format(num || 0) + 'đ';
+    },
+
+    async loadAllData() {
+      this.loading = true;
+      this.backendError = '';
+      try {
+        const [jobs, weekly] = await Promise.all([ApiClient.getJobs(), ApiClient.getWeeklySchedule()]);
+        this.jobs = jobs;
+        this.weeklySlots = weekly;
+        this.fitWeeklyRows();
+        await this.refreshMonthly();
+        this.backendConnected = true;
+
+        if (!this.jobMap[this.activeBrush] && this.activeBrush !== 'ERASER') {
+          this.activeBrush = this.jobs.length ? this.jobs[0].code : '';
+        }
+        if (!this.jobMap[this.quickCheck.jobCode] && this.jobs.length) {
+          this.quickCheck.jobCode = this.jobs[0].code;
+        }
+      } catch (err) {
+        this.backendConnected = false;
+        this.backendError = err.message || 'Chưa kết nối được Backend tại http://localhost:5000';
+      } finally {
+        this.loading = false;
+      }
+    },
+
+    fitWeeklyRows() {
+      ['SANG', 'CHIEU'].forEach(s => {
+        const max = Math.max(-1, ...this.weeklySlots.filter(w => w.session === s).map(w => w.slotIndex));
+        this.weeklyRows[s] = Math.max(this.weeklyRows[s], 1, max + 1);
+      });
+    },
+
+    fitMonthlyRows() {
+      ['SANG', 'CHIEU'].forEach(s => {
+        const max = Math.max(-1, ...this.monthlyCells.filter(c => c.session === s).map(c => c.slotIndex));
+        this.monthlyRows[s] = Math.max(this.monthlyRows[s], 1, max + 1);
+      });
+    },
+
+    async refreshWeekly() {
+      this.weeklySlots = await ApiClient.getWeeklySchedule();
+      this.fitWeeklyRows();
+    },
+
+    async refreshMonthly() {
+      const week = this.summaryWeekFilter === 'ALL' ? null : this.summaryWeekFilter;
+      const [cells, summary, payroll] = await Promise.all([
+        ApiClient.getMonthlyCells(this.monthKey),
+        ApiClient.getMonthlySummary(this.monthKey, week),
+        ApiClient.getPayroll(this.monthKey)
+      ]);
+      this.monthlyCells = cells;
+      this.summary = summary;
+      this.payroll = payroll;
+      this.fitMonthlyRows();
+    },
+
+    requireJobs() {
+      if (this.jobs.length === 0) {
+        this.notify('Chưa có Job nào. Bấm "Thêm Job" để tạo Job trước.', true);
+        this.openJobModal(null);
+        return false;
+      }
+      return true;
+    },
+
+    askConfirm(title, message, onOk) {
+      this.confirmModal = { show: true, title, message, onOk };
+    },
+
+    async runConfirm() {
+      const fn = this.confirmModal.onOk;
+      this.confirmModal.show = false;
+      if (fn) await fn();
+    },
+
+    // ===================== JOB =====================
+    selectBrush(code) {
+      this.activeBrush = code;
+    },
+
+    getJobName(code) {
+      return this.jobMap[code]?.name || code;
+    },
+
+    getJobBoxStyle(code) {
+      const j = this.jobMap[code];
+      return j ? { backgroundColor: j.colorHex, color: j.textColorHex || '#fff' } : { backgroundColor: '#64748b', color: '#fff' };
+    },
+
+    // Phương án A: thẻ nền nhạt + vạch màu Job bên trái
+    getJobCardStyle(code) {
+      const color = this.jobMap[code]?.colorHex || '#64748b';
+      return {
+        '--job-color': color,
+        '--job-text': this.jobMap[code]?.textColorHex || '#ffffff',
+        '--job-ink': readableShade(color),
+        '--job-tint': color + '1f'   // màu Job ~12% độ đậm
+      };
+    },
+
+    openJobModal(job) {
+      this.jobEditor = job
+        ? {
+            show: true,
+            id: job.id,
+            code: job.code,
+            name: job.name,
+            color: job.colorHex,
+            textColor: job.textColorHex || '#FFFFFF',
+            defaultTime: job.defaultTimeText,
+            defaultVenue: job.defaultVenue || '',
+            defaultRate: job.defaultPrice,
+            sortOrder: job.sortOrder,
+            paymentType: job.paymentType || 'POSTPAID'
+          }
+        : { show: true, id: null, code: '', name: '', color: '#3B78E7', textColor: '#FFFFFF', defaultTime: '', defaultVenue: '', defaultRate: 0, sortOrder: 0, paymentType: 'POSTPAID' };
+    },
+
+    async saveJobItem() {
+      const e = this.jobEditor;
+      if (!e.name.trim()) {
+        this.notify('Tên Job không được để trống', true);
+        return;
+      }
+      const maxSort = this.jobs.reduce((m, j) => Math.max(m, j.sortOrder || 0), 0);
+      const payload = {
+        code: e.code || undefined,
+        name: e.name.trim(),
+        colorHex: e.color,
+        textColorHex: e.textColor,
+        defaultTimeText: e.defaultTime.trim(),
+        defaultVenue: e.defaultVenue.trim(),
+        defaultPrice: Number(e.defaultRate) || 0,
+        sortOrder: e.id ? e.sortOrder : maxSort + 1,
+        paymentType: e.paymentType || 'POSTPAID'
+      };
+
+      if (e.id) {
+        await ApiClient.updateJob(e.id, payload);
+        this.notify('Đã cập nhật thông tin Job!');
+      } else {
+        const created = await ApiClient.createJob(payload);
+        this.activeBrush = created.code;
+        this.notify('Đã thêm Job mới lên thanh cọ!');
+      }
+      this.jobs = await ApiClient.getJobs();
+      if (!this.jobMap[this.quickCheck.jobCode] && this.jobs.length) this.quickCheck.jobCode = this.jobs[0].code;
+      this.jobEditor.show = false;
+      await this.refreshMonthly();
+    },
+
+    deleteJobItem() {
+      const e = this.jobEditor;
+      this.askConfirm(
+        `Xóa Job "${e.name}"?`,
+        'Toàn bộ ca của Job này trên Lịch Tuần và Lịch Tháng cũng sẽ bị xóa khỏi database.',
+        async () => {
+          await ApiClient.deleteJob(e.id);
+          this.jobEditor.show = false;
+          await this.loadAllData();
+          this.notify('Đã xóa Job');
+        }
+      );
+    },
+
+    // ===================== TAB TUẦN =====================
+    addWeeklyRow(session) {
+      this.weeklyRows[session] += 1;
+    },
+
+    // Xóa dòng cuối của buổi Sáng/Chiều (hỏi lại nếu dòng đó đang có ca)
+    removeWeeklyRow(session) {
+      if (this.weeklyRows[session] <= 1) return;
+      const lastIdx = this.weeklyRows[session] - 1;
+      const count = this.weeklySlots.filter(s => s.session === session && s.slotIndex === lastIdx).length;
+      const doRemove = async () => {
+        if (count > 0) await ApiClient.deleteWeeklyRow(session, lastIdx);
+        this.weeklyRows[session] -= 1;
+        await this.refreshWeekly();
+        this.notify('Đã xóa 1 dòng ' + (session === 'SANG' ? 'buổi sáng' : 'buổi chiều'));
+      };
+      if (count === 0) return doRemove();
+      this.askConfirm(
+        `Xóa dòng cuối buổi ${session === 'SANG' ? 'Sáng' : 'Chiều'}?`,
+        `Dòng này đang có ${count} ca trên Lịch Tuần, các ca đó sẽ bị xóa khỏi database.`,
+        doRemove
+      );
+    },
+
+    getWeeklyCell(day, session, slotIdx) {
+      return this.weeklyIndex[`${day}|${session}|${slotIdx}`] || null;
+    },
+
+    isWeeklyCellConflicted(day, session, slotIdx) {
+      return this.weeklyConflictKeys.has(`${day}|${session}|${slotIdx}`);
+    },
+
+    getWeeklyCellTooltip(cell) {
+      return [
+        `Job: ${this.getJobName(cell.jobCode)}`,
+        `Giờ: ${cell.displayText || '—'}`,
+        cell.venue ? `Sân/Bể: ${cell.venue}` : '',
+        cell.note ? `Ghi chú: ${cell.note}` : '',
+        '(Click đúp để sửa)'
+      ].filter(Boolean).join('\n');
+    },
+
+    async handleWeeklyCellClick(day, session, slotIdx) {
+      if (!this.requireEditMode()) return;
+      const existing = this.getWeeklyCell(day, session, slotIdx);
+      if (this.activeBrush === 'ERASER') {
+        if (existing) {
+          await ApiClient.upsertWeeklyCell({ dayOfWeekIndex: day, session, slotIndex: slotIdx, jobCode: null });
+          await this.refreshWeekly();
+          this.notify('Đã xóa ô lịch');
+        }
+        return;
+      }
+      if (!this.requireJobs()) return;
+      const job = this.jobMap[this.activeBrush];
+      if (!job) return;
+      await ApiClient.upsertWeeklyCell({
+        dayOfWeekIndex: day,
+        session,
+        slotIndex: slotIdx,
+        jobCode: job.code,
+        displayText: existing ? existing.displayText : job.defaultTimeText,
+        venue: existing ? existing.venue : (job.defaultVenue || ''),
+        note: existing ? existing.note : ''
+      });
+      await this.refreshWeekly();
+    },
+
+    async clearWeeklyCell(day, session, slotIdx) {
+      await ApiClient.upsertWeeklyCell({ dayOfWeekIndex: day, session, slotIndex: slotIdx, jobCode: null });
+      await this.refreshWeekly();
+    },
+
+    openWeeklyCellEditor(day, session, slotIdx) {
+      if (!this.editMode && !this.isMobile && !this.getWeeklyCell(day, session, slotIdx)) return;
+      if (!this.requireJobs()) return;
+      const existing = this.getWeeklyCell(day, session, slotIdx);
+      const fallback = this.jobMap[this.activeBrush] || this.jobs[0];
+      this.weeklyEditor = {
+        show: true,
+        day,
+        dayLabel: WEEK_DAYS.find(d => d.index === day).label,
+        session,
+        slotIdx,
+        jobCode: existing ? existing.jobCode : fallback.code,
+        timeText: existing ? existing.displayText : fallback.defaultTimeText,
+        venue: existing ? existing.venue : (fallback.defaultVenue || ''),
+        note: existing ? existing.note : ''
+      };
+    },
+
+    async saveWeeklyCellEditor() {
+      const e = this.weeklyEditor;
+      if (!e.timeText.trim()) {
+        this.notify('Hãy nhập khung giờ dạy', true);
+        return;
+      }
+      await ApiClient.upsertWeeklyCell({
+        dayOfWeekIndex: e.day,
+        session: e.session,
+        slotIndex: e.slotIdx,
+        jobCode: e.jobCode,
+        displayText: e.timeText.trim(),
+        venue: e.venue.trim(),
+        note: (e.note || '').trim()
+      });
+      this.weeklyEditor.show = false;
+      await this.refreshWeekly();
+      this.notify('Đã cập nhật ca dạy tuần!');
+    },
+
+    async deleteWeeklyFromModal() {
+      const e = this.weeklyEditor;
+      await this.clearWeeklyCell(e.day, e.session, e.slotIdx);
+      this.weeklyEditor.show = false;
+    },
+
+    async bookQuickCheckSlot() {
+      if (!this.quickCheckResult.valid || !this.requireJobs()) return;
+      const day = Number(this.quickCheck.day);
+      const session = this.quickCheckResult.session;
+      let targetIdx = -1;
+      for (let i = 0; i < this.weeklyRows[session]; i++) {
+        if (!this.getWeeklyCell(day, session, i)) {
+          targetIdx = i;
+          break;
+        }
+      }
+      if (targetIdx === -1) {
+        targetIdx = this.weeklyRows[session];
+        this.weeklyRows[session] += 1;
+      }
+      const job = this.jobMap[this.quickCheck.jobCode] || this.jobs[0];
+      await ApiClient.upsertWeeklyCell({
+        dayOfWeekIndex: day,
+        session,
+        slotIndex: targetIdx,
+        jobCode: job.code,
+        displayText: this.quickCheck.timeRange.trim(),
+        venue: this.quickCheck.venue.trim() || job.defaultVenue || '',
+        note: ''
+      });
+      await this.refreshWeekly();
+      const label = WEEK_DAYS.find(d => d.index === day).label;
+      this.notify(`Đã chốt lịch ${label} (${this.quickCheck.timeRange}) vào bảng!`);
+    },
+
+    // Dòng "Khung giờ trống" cuối mỗi cột
+    getColumnFreeSummary(day) {
+      const list = sess => {
+        const out = [];
+        for (let i = 0; i < this.weeklyRows[sess]; i++) {
+          const c = this.getWeeklyCell(day, sess, i);
+          if (c) out.push(c.displayText);
+        }
+        return out;
+      };
+      const sang = list('SANG');
+      const chieu = list('CHIEU');
+      return { empty: sang.length === 0 && chieu.length === 0, sang, chieu };
+    },
+
+    // ===================== TAB THÁNG =====================
+    isEndOfWeek(day) {
+      return day.jsDay === 6;
+    },
+
+    addMonthlyRow(session) {
+      this.monthlyRows[session] += 1;
+    },
+
+    removeMonthlyRow(session) {
+      if (this.isMonthLocked()) return;
+      if (this.monthlyRows[session] <= 1) return;
+      const lastIdx = this.monthlyRows[session] - 1;
+      const count = this.monthlyCells.filter(c => c.session === session && c.slotIndex === lastIdx).length;
+      const doRemove = async () => {
+        if (count > 0) await ApiClient.deleteMonthlyRow(this.monthKey, session, lastIdx);
+        this.monthlyRows[session] -= 1;
+        await this.refreshMonthly();
+        this.notify('Đã xóa 1 dòng ' + (session === 'SANG' ? 'buổi sáng' : 'buổi chiều'));
+      };
+      if (count === 0) return doRemove();
+      this.askConfirm(
+        `Xóa dòng cuối buổi ${session === 'SANG' ? 'sáng' : 'chiều'} của Tháng ${this.monthLabel}?`,
+        `Dòng này đang có ${count} ca trong tháng (kể cả ca đã chấm công), các ca đó sẽ bị xóa khỏi database.`,
+        doRemove
+      );
+    },
+
+    getMonthlyCell(dateStr, session, slotIdx) {
+      return this.monthlyIndex[`${dateStr}|${session}|${slotIdx}`] || null;
+    },
+
+    getMonthlyLabel(cell) {
+      return cell.displayText || this.getJobName(cell.jobCode);
+    },
+
+    getMonthlyPillClasses(cell) {
+      return {
+        'status-done': cell.status === 'DONE',
+        'status-planned': cell.status === 'PLANNED',
+        'status-off': cell.status === 'OFF',
+        'status-swapped': cell.status === 'SWAPPED',
+        'is-overdue': cell.status === 'PLANNED' && cell.date < this.todayStr,
+        'dimmed-job': this.highlightedJobCode && this.highlightedJobCode !== cell.jobCode,
+        'highlighted-job': this.highlightedJobCode === cell.jobCode
+      };
+    },
+
+    getMonthlyCellTooltip(cell) {
+      const st = cell.status === 'DONE' ? 'Đã dạy'
+        : cell.status === 'OFF' ? 'OFF/Nghỉ'
+        : cell.status === 'SWAPPED' ? `Đổi cho ${cell.substituteName} dạy (không tính tiền)`
+        : cell.date < this.todayStr ? 'Dự kiến — ĐÃ QUA NGÀY, chưa tích' : 'Dự kiến';
+      return [
+        `Job: ${this.getJobName(cell.jobCode)}`,
+        `Giờ / ghi chú ô: ${cell.displayText || '—'}`,
+        cell.venue ? `Sân/Bể: ${cell.venue}` : '',
+        cell.note ? `Ghi chú: ${cell.note}` : '',
+        `Đơn giá: ${this.formatMoney(cell.price)}`,
+        `Trạng thái: ${st}`
+      ].filter(Boolean).join('\n');
+    },
+
+    async handleMonthlyCellClick(dateStr, session, slotIdx) {
+      if (!this.requireEditMode()) return;
+      if (this.isMonthLocked()) return;
+      const existing = this.getMonthlyCell(dateStr, session, slotIdx);
+      if (this.isJobLocked(existing?.jobCode, this.activeBrush === 'ERASER' ? null : this.activeBrush)) return;
+      if (this.activeBrush === 'ERASER') {
+        if (existing) {
+          await ApiClient.upsertMonthlyCell({ date: dateStr, session, slotIndex: slotIdx, jobCode: null });
+          await this.refreshMonthly();
+          this.warnIfWeeklySlot(dateStr, session, slotIdx);
+        }
+        return;
+      }
+      if (!this.requireJobs()) return;
+      const job = this.jobMap[this.activeBrush];
+      if (!job) return;
+      await ApiClient.upsertMonthlyCell({
+        date: dateStr,
+        session,
+        slotIndex: slotIdx,
+        jobCode: job.code,
+        displayText: existing ? existing.displayText : job.defaultTimeText,
+        venue: existing ? existing.venue : (job.defaultVenue || ''),
+        note: existing ? existing.note : '',
+        status: existing ? existing.status : 'PLANNED',
+        substituteName: existing ? existing.substituteName : '',
+        price: job.defaultPrice
+      });
+      await this.refreshMonthly();
+    },
+
+    async toggleMonthlyDone(dateStr, session, slotIdx) {
+      if (this.isMonthLocked()) return;
+      const cell = this.getMonthlyCell(dateStr, session, slotIdx);
+      if (!cell || this.isJobLocked(cell.jobCode)) return;
+      const check = this.doneCheck(cell);
+      if (!check.ok) {
+        this.notify(check.reason, true);
+        return;
+      }
+      const target = cell.status === 'DONE' ? 'PLANNED' : 'DONE';
+      await ApiClient.toggleMonthlyStatus({ date: dateStr, session, slotIndex: slotIdx, targetStatus: target });
+      await this.refreshMonthly();
+      if (target === 'DONE') this.notify('Đã chấm công buổi dạy!');
+    },
+
+    async cycleMonthlyStatus(dateStr, session, slotIdx) {
+      if (this.isMonthLocked()) return;
+      const cell = this.getMonthlyCell(dateStr, session, slotIdx);
+      if (!cell || this.isJobLocked(cell.jobCode)) return;
+      // Backend tự đổi vòng: Dự kiến → Đã dạy → OFF → Dự kiến
+      await ApiClient.toggleMonthlyStatus({ date: dateStr, session, slotIndex: slotIdx, targetStatus: null });
+      await this.refreshMonthly();
+    },
+
+    openMonthlyCellEditor(dateStr, session, slotIdx) {
+      if (!this.editMode && !this.getMonthlyCell(dateStr, session, slotIdx)) return;
+      if (this.isMonthLocked()) return;
+      if (!this.requireJobs()) return;
+      const existing = this.getMonthlyCell(dateStr, session, slotIdx);
+      if (this.isJobLocked(existing?.jobCode)) return;
+      const fallback = this.jobMap[this.activeBrush] || this.jobs[0];
+      const [y, m, d] = dateStr.split('-');
+      this.monthlyEditor = {
+        show: true,
+        date: dateStr,
+        displayDate: `${d}/${m}/${y}`,
+        session,
+        slotIdx,
+        jobCode: existing ? existing.jobCode : fallback.code,
+        label: existing ? existing.displayText : fallback.defaultTimeText,
+        price: existing ? existing.price : fallback.defaultPrice,
+        status: existing ? existing.status : 'PLANNED',
+        venue: existing ? existing.venue : (fallback.defaultVenue || ''),
+        note: existing ? existing.note : '',
+        substituteName: existing ? (existing.substituteName || '') : ''
+      };
+    },
+
+    onMonthlyEditorJobChange() {
+      const j = this.jobMap[this.monthlyEditor.jobCode];
+      if (j) this.monthlyEditor.price = j.defaultPrice;
+    },
+
+    async saveMonthlyCellEditor() {
+      const e = this.monthlyEditor;
+      if (e.status === 'DONE') {
+        const before = this.getMonthlyCell(e.date, e.session, e.slotIdx);
+        const check = this.doneCheck({ date: e.date, displayText: e.label, status: before?.status });
+        if (!check.ok) {
+          this.notify(check.reason, true);
+          return;
+        }
+      }
+      if (e.status === 'SWAPPED' && !(e.substituteName || '').trim()) {
+        this.notify('Hãy nhập tên thầy/cô dạy thay', true);
+        return;
+      }
+      await ApiClient.upsertMonthlyCell({
+        date: e.date,
+        session: e.session,
+        slotIndex: e.slotIdx,
+        jobCode: e.jobCode,
+        displayText: (e.label || '').trim() || this.getJobName(e.jobCode),
+        venue: (e.venue || '').trim(),
+        note: (e.note || '').trim(),
+        status: e.status,
+        substituteName: e.status === 'SWAPPED' ? e.substituteName.trim() : '',
+        price: Number(e.price) || 0
+      });
+      this.monthlyEditor.show = false;
+      await this.refreshMonthly();
+      this.notify('Đã cập nhật ô lịch tháng!');
+    },
+
+    async deleteMonthlyFromModal() {
+      const e = this.monthlyEditor;
+      await ApiClient.upsertMonthlyCell({ date: e.date, session: e.session, slotIndex: e.slotIdx, jobCode: null });
+      this.monthlyEditor.show = false;
+      await this.refreshMonthly();
+      this.warnIfWeeklySlot(e.date, e.session, e.slotIdx);
+    },
+
+    // Báo nghỉ: ca chuyển sang OFF, không tính tiền, đồng bộ lịch tuần sẽ không điền lại
+    async markOff(dateStr, session, slotIdx) {
+      if (this.isMonthLocked()) return;
+      const cell = this.getMonthlyCell(dateStr, session, slotIdx);
+      if (!cell || this.isJobLocked(cell.jobCode)) return;
+      await ApiClient.toggleMonthlyStatus({ date: dateStr, session, slotIndex: slotIdx, targetStatus: 'OFF' });
+      await this.refreshMonthly();
+      this.notify(`Đã báo nghỉ ${this.getJobName(cell.jobCode)} ngày ${this.formatDate(dateStr)} — đồng bộ sẽ không điền lại ca này`);
+    },
+
+    async undoOff(dateStr, session, slotIdx) {
+      if (this.isMonthLocked()) return;
+      const cell = this.getMonthlyCell(dateStr, session, slotIdx);
+      if (!cell || this.isJobLocked(cell.jobCode)) return;
+      await ApiClient.toggleMonthlyStatus({ date: dateStr, session, slotIndex: slotIdx, targetStatus: 'PLANNED' });
+      await this.refreshMonthly();
+      this.notify('Đã hủy báo nghỉ');
+    },
+
+    // Xóa ô trùng với lịch tuần thì lần đồng bộ sau sẽ điền lại — nhắc dùng "Nghỉ"
+    warnIfWeeklySlot(dateStr, session, slotIdx) {
+      const [y, m, d] = dateStr.split('-').map(Number);
+      const js = new Date(y, m - 1, d).getDay();
+      const dayIndex = js === 0 ? 8 : js + 1;
+      if (this.getWeeklyCell(dayIndex, session, slotIdx)) {
+        this.notify('Ca này có trong Lịch Tuần nên lần đồng bộ sau sẽ điền lại. Nếu là buổi nghỉ, hãy bấm ✕ "Nghỉ" thay vì xóa.', true);
+      } else {
+        this.notify('Đã xóa ô lịch tháng');
+      }
+    },
+
+    async changeMonth(delta) {
+      const dt = new Date(this.selectedYear, this.selectedMonth - 1 + delta, 1);
+      this.monthKey = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`;
+      this.summaryWeekFilter = 'ALL';
+      this.highlightedJobCode = null;
+      await this.refreshMonthly();
+    },
+
+    async setSummaryFilter(w) {
+      this.summaryWeekFilter = w;
+      const week = w === 'ALL' ? null : w;
+      this.summary = await ApiClient.getMonthlySummary(this.monthKey, week);
+    },
+
+    toggleHighlightJob(code) {
+      this.highlightedJobCode = this.highlightedJobCode === code ? null : code;
+    },
+
+    // ===================== ĐIỆN THOẠI =====================
+    // ---- Xem bản máy tính trên điện thoại ----
+    applyViewport() {
+      const meta = document.querySelector('meta[name="viewport"]');
+      if (meta) meta.setAttribute('content', this.forceDesktop ? 'width=1280' : 'width=device-width, initial-scale=1.0');
+    },
+
+    setDesktopView(on) {
+      this.forceDesktop = on;
+      try { localStorage.setItem('ct_force_desktop', on ? '1' : '0'); } catch { /* bỏ qua */ }
+      this.applyViewport();
+      this.isMobile = this.isSmallScreen && !on;
+      window.scrollTo(0, 0);
+    },
+
+    weeklyCellsOf(day, session) {
+      return this.weeklySlots
+        .filter(s => s.dayOfWeekIndex === day && s.session === session)
+        .sort((a, b) => this.cellSortKey(a) - this.cellSortKey(b));
+    },
+
+    shortTime(text) {
+      const r = parseVietnameseTimeRange(text);
+      if (!r) return '';
+      const h = Math.floor(r.startMins / 60);
+      const m = r.startMins % 60;
+      return m ? `${h}h${String(m).padStart(2, '0')}` : `${h}h`;
+    },
+
+    miniClass(c) {
+      if (c.status === 'DONE') return 'mini-done';
+      if (c.status === 'OFF') return 'mini-off';
+      if (c.status === 'SWAPPED') return 'mini-swap';
+      if (c.date < this.todayStr) return 'mini-overdue';
+      return 'mini-planned';
+    },
+
+    openDayFromGrid(dateStr) {
+      this.mMonthMode = 'day';
+      this.selectMobileDate(dateStr);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+
+    openWeekdayFromGrid(dayIndex) {
+      this.mWeekMode = 'day';
+      this.mobileWeekDay = dayIndex;
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+
+    shortDow(jsDay) {
+      return ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'][jsDay];
+    },
+
+    fullDow(jsDay) {
+      return ['Chủ nhật', 'Thứ hai', 'Thứ ba', 'Thứ tư', 'Thứ năm', 'Thứ sáu', 'Thứ bảy'][jsDay];
+    },
+
+    // Chấm dưới ngày: xanh lá = dạy hết, cam = quá ngày chưa tích, xanh dương = có ca
+    dayDotClass(dateStr) {
+      const s = this.mobileDayStats[dateStr];
+      if (!s || s.total === 0) return 'none';
+      if (s.done === s.total) return 'done';
+      if (s.overdue > 0) return 'overdue';
+      return 'has';
+    },
+
+    cellSortKey(c) {
+      const r = parseVietnameseTimeRange(c.displayText);
+      const start = r ? r.startMins : (c.session === 'SANG' ? 6 * 60 : 13 * 60);
+      return (c.session === 'SANG' ? 0 : 10000) + start * 10 + (c.slotIndex || 0);
+    },
+
+    ensureMobileDateInMonth() {
+      if (!this.mobileDate.startsWith(this.monthKey)) {
+        const t = todayStr();
+        this.mobileDate = t.startsWith(this.monthKey) ? t : `${this.monthKey}-01`;
+      }
+      this.$nextTick(() => this.scrollDateStrip());
+    },
+
+    selectMobileDate(dateStr) {
+      this.mobileDate = dateStr;
+      this.$nextTick(() => this.scrollDateStrip());
+    },
+
+    scrollDateStrip() {
+      const el = document.querySelector('.m-date-strip .m-date.active');
+      if (el && el.scrollIntoView) el.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
+    },
+
+    async mobileChangeMonth(delta) {
+      await this.changeMonth(delta);
+      this.mobileDate = '';
+      this.ensureMobileDateInMonth();
+    },
+
+    async mobileGoToday() {
+      const t = todayStr();
+      if (!t.startsWith(this.monthKey)) {
+        this.monthKey = t.slice(0, 7);
+        this.summaryWeekFilter = 'ALL';
+        await this.refreshMonthly();
+      }
+      this.selectMobileDate(t);
+    },
+
+    cellStatusLabel(c) {
+      if (c.status === 'DONE') return { text: 'Đã dạy', cls: 'mst-done' };
+      if (c.status === 'OFF') return { text: 'Nghỉ', cls: 'mst-off' };
+      if (c.status === 'SWAPPED') return { text: `${c.substituteName} dạy thay`, cls: 'mst-swap' };
+      if (c.date < this.todayStr) return { text: 'Quá ngày, chưa tích', cls: 'mst-overdue' };
+      if (!this.doneCheck(c).ok) return { text: 'Chưa tới giờ', cls: 'mst-wait' };
+      return { text: 'Chờ chấm công', cls: 'mst-ready' };
+    },
+
+    openMobileAdd(mode) {
+      if (!this.requireJobs()) return;
+      if (mode === 'monthly' && this.isMonthLocked()) return;
+      const job = this.jobMap[this.activeBrush] || this.jobs[0];
+      this.mAdd = {
+        show: true,
+        mode,
+        jobCode: job.code,
+        timeText: job.defaultTimeText || '',
+        venue: job.defaultVenue || '',
+        note: ''
+      };
+    },
+
+    onMobileAddJobChange() {
+      const job = this.jobMap[this.mAdd.jobCode];
+      if (job) {
+        this.mAdd.timeText = job.defaultTimeText || this.mAdd.timeText;
+        this.mAdd.venue = job.defaultVenue || this.mAdd.venue;
+      }
+    },
+
+    async saveMobileAdd() {
+      const e = this.mAdd;
+      const range = parseVietnameseTimeRange(e.timeText);
+      if (!range) {
+        this.notify('Nhập khung giờ dạng 17h-18h30', true);
+        return;
+      }
+      const session = range.startMins < 12 * 60 ? 'SANG' : 'CHIEU';
+      const payload = { jobCode: e.jobCode, displayText: e.timeText.trim(), venue: e.venue.trim(), note: e.note.trim() };
+
+      if (e.mode === 'weekly') {
+        const day = this.mobileWeekDay;
+        let slot = 0;
+        while (this.getWeeklyCell(day, session, slot)) slot++;
+        await ApiClient.upsertWeeklyCell({ dayOfWeekIndex: day, session, slotIndex: slot, ...payload });
+        if (slot >= this.weeklyRows[session]) this.weeklyRows[session] = slot + 1;
+        this.mAdd.show = false;
+        await this.refreshWeekly();
+        this.notify(`Đã thêm ${this.getJobName(e.jobCode)} vào lịch tuần`);
+      } else {
+        if (this.isJobLocked(e.jobCode)) return;
+        const date = this.mobileDate;
+        let slot = 0;
+        while (this.getMonthlyCell(date, session, slot)) slot++;
+        await ApiClient.upsertMonthlyCell({
+          date, session, slotIndex: slot, ...payload,
+          status: 'PLANNED',
+          price: this.jobMap[e.jobCode]?.defaultPrice || 0
+        });
+        if (slot >= this.monthlyRows[session]) this.monthlyRows[session] = slot + 1;
+        this.mAdd.show = false;
+        await this.refreshMonthly();
+        this.notify(`Đã thêm ca ${this.getJobName(e.jobCode)} ngày ${this.formatDate(date)}`);
+      }
+    },
+
+    deleteWeeklySlotMobile(s) {
+      this.askConfirm(
+        `Xóa ca ${this.getJobName(s.jobCode)}?`,
+        `${s.displayText || ''} khỏi lịch cố định ${WEEK_DAYS.find(d => d.index === s.dayOfWeekIndex).label}.`,
+        async () => {
+          await this.clearWeeklyCell(s.dayOfWeekIndex, s.session, s.slotIndex);
+          this.notify('Đã xóa ca khỏi lịch tuần');
+        }
+      );
+    },
+
+    // ---- Chế độ Sửa bảng ----
+    toggleEditMode() {
+      this.editMode = !this.editMode;
+      if (this.editMode && !this.jobMap[this.activeBrush] && this.activeBrush !== 'ERASER' && this.jobs.length) {
+        this.activeBrush = this.jobs[0].code;
+      }
+      this.notify(this.editMode ? 'Đang sửa bảng: chọn cọ Job rồi bấm vào ô' : 'Đã khóa bảng (chỉ xem)');
+    },
+
+    requireEditMode() {
+      if (this.editMode) return true;
+      if (!this.viewHintShown) {
+        this.viewHintShown = true;
+        this.notify('Bảng đang ở chế độ xem. Bấm "Sửa bảng" để tô / xóa ô.');
+      }
+      return false;
+    },
+
+    // Ca của Job đã chốt công bị khóa
+    isJobLocked(...codes) {
+      const code = codes.find(c => c && this.closedJobCodes.has(c));
+      if (code) {
+        this.notify(`${this.getJobName(code)} đã chốt công tháng ${this.monthLabel} nên ca bị khóa. Vào tab "Chốt công & Thu tiền" bấm "Hủy chốt" nếu cần sửa.`, true);
+        return true;
+      }
+      return false;
+    },
+
+    isCellLocked(cell) {
+      return !!cell && this.closedJobCodes.has(cell.jobCode);
+    },
+
+    // ---- Chốt công từng Job ----
+    openCloseJobModal(row) {
+      this.closeEditor = { show: true, row, amount: row.suggestedAmount, note: '' };
+    },
+
+    async saveCloseJob() {
+      const e = this.closeEditor;
+      await ApiClient.closeJob({
+        jobCode: e.row.jobCode,
+        monthKey: this.monthKey,
+        amount: Number(e.amount) || 0,
+        note: (e.note || '').trim()
+      });
+      this.closeEditor.show = false;
+      await this.refreshPayroll();
+      this.notify(`Đã chốt công ${e.row.jobName} — chuyển sang Chờ thanh toán`);
+    },
+
+    closeAllJobs() {
+      const rows = this.openRows.filter(r => r.doneCount > 0);
+      if (rows.length === 0) {
+        this.notify('Không còn Job nào có buổi đã dạy để chốt', true);
+        return;
+      }
+      const total = rows.reduce((s, r) => s + r.suggestedAmount, 0);
+      this.askConfirm(
+        `Chốt công ${rows.length} Job tháng ${this.monthLabel}?`,
+        `${rows.map(r => r.jobName).join(', ')} — tổng ${this.formatMoney(total)}. Số tiền chốt lấy theo số tiền tạm tính.`,
+        async () => {
+          const res = await ApiClient.closeAllJobs(this.monthKey);
+          await this.refreshPayroll();
+          this.notify(`Đã chốt công ${res.closedCount} Job`);
+        }
+      );
+    },
+
+    reopenJob(row) {
+      this.askConfirm(
+        `Hủy chốt ${row.jobName}?`,
+        `Job quay về "Chưa chốt" và mở khóa các ca trong tháng. ${row.paidAmount > 0 ? `Khoản đã nhận ${this.formatMoney(row.paidAmount)} vẫn được giữ lại và tự tính vào khi chốt lại.` : ''}`,
+        async () => {
+          await ApiClient.reopenJob(row.closingId);
+          await this.refreshPayroll();
+          this.notify(`Đã hủy chốt ${row.jobName}`);
+        }
+      );
+    },
+
+    openPayModal(row) {
+      this.payEditor = { show: true, row, amount: row.outstandingAmount, date: todayStr(), method: 'TRANSFER', note: '' };
+    },
+
+    setPayPortion(fraction) {
+      const r = this.payEditor.row;
+      const base = fraction === 1 ? r.outstandingAmount : r.closedAmount * fraction;
+      this.payEditor.amount = Math.min(Math.round(base / 1000) * 1000, r.outstandingAmount) || r.outstandingAmount;
+    },
+
+    async savePay() {
+      const e = this.payEditor;
+      if (!(Number(e.amount) > 0)) {
+        this.notify('Số tiền nhận phải lớn hơn 0', true);
+        return;
+      }
+      await ApiClient.confirmPayment(e.row.closingId, {
+        amount: Number(e.amount),
+        date: e.date || todayStr(),
+        method: e.method,
+        note: (e.note || '').trim()
+      });
+      this.payEditor.show = false;
+      await this.refreshPayroll();
+      const row = this.payroll.rows.find(r => r.jobCode === e.row.jobCode);
+      if (row && row.stage === 'PAID') this.notify(`${row.jobName}: đã nhận đủ — chuyển sang Đã thanh toán`);
+      else if (row) this.notify(`${row.jobName}: đã nhận ${this.formatMoney(row.paidAmount)}, còn ${this.formatMoney(row.outstandingAmount)}`);
+    },
+
+    payPercent(row) {
+      if (!row.closedAmount) return 100;
+      return Math.min(100, Math.round((row.paidAmount / row.closedAmount) * 100));
+    },
+
+    // Chỉ được chấm "Đã dạy" khi ca đã kết thúc
+    doneCheck(cell) {
+      if (!cell) return { ok: false, reason: '' };
+      if (cell.status === 'DONE') return { ok: true, reason: '' };
+      const { end, hasTime } = shiftEnd(cell.date, cell.displayText);
+      if (this.nowTick >= end.getTime()) return { ok: true, reason: '' };
+      const hh = `${end.getHours()}h${String(end.getMinutes()).padStart(2, '0')}`;
+      const dd = this.formatDate(cell.date);
+      return {
+        ok: false,
+        reason: hasTime ? `Chưa thể chấm công: ca kết thúc lúc ${hh} ngày ${dd}` : `Chưa thể chấm công: chưa tới ngày ${dd}`
+      };
+    },
+
+    isMonthLocked() {
+      if (this.payroll.isClosed) {
+        this.notify(`Tháng ${this.monthLabel} đã chốt công. Vào tab "Chốt công & Thu tiền" bấm "Mở chốt" nếu cần sửa.`, true);
+        return true;
+      }
+      return false;
+    },
+
+    // ===================== CHỐT CÔNG & THU TIỀN =====================
+    payrollStatus(row) {
+      const m = v => this.formatMoney(v);
+      switch (row.status) {
+        case 'UNPAID': return { label: 'Chưa nhận', cls: 'st-red' };
+        case 'PARTIAL': return { label: `Còn thiếu ${m(row.remaining)}`, cls: 'st-amber' };
+        case 'PAID': return { label: 'Đã nhận đủ', cls: 'st-green' };
+        case 'OVERPAID': return { label: `Nhận dư ${m(-row.remaining)}`, cls: 'st-blue' };
+        case 'PREPAID_OK':
+          return row.sessionsLeft === 0
+            ? { label: 'Vừa dạy hết gói', cls: 'st-amber' }
+            : { label: `Còn ${row.sessionsLeft} buổi trong gói`, cls: 'st-green' };
+        case 'PREPAID_SHORT':
+          return { label: `Dạy vượt gói ${-row.sessionsLeft} buổi · cần thu ${m(row.shortfall)}`, cls: 'st-red' };
+        default: return { label: 'Chưa phát sinh', cls: 'st-gray' };
+      }
+    },
+
+    async refreshPayroll() {
+      this.payroll = await ApiClient.getPayroll(this.monthKey);
+    },
+
+    openPaymentModal(jobCode = null, payment = null) {
+      if (!this.requireJobs()) return;
+      if (payment) {
+        this.paymentEditor = {
+          show: true,
+          id: payment.id,
+          jobCode: payment.jobCode,
+          date: payment.date,
+          amount: payment.amount,
+          method: payment.method || 'TRANSFER',
+          note: payment.note || '',
+          sessions: payment.sessions || 0
+        };
+        return;
+      }
+      const code = jobCode || (this.payrollVisibleRows[0] || this.jobs[0]).jobCode || this.jobs[0].code;
+      const row = (this.payroll.rows || []).find(r => r.jobCode === code);
+      const job = this.jobMap[code];
+      // Gợi ý số tiền: trả sau = phần còn thiếu; trả trước = 1 gói 8 buổi
+      let amount = 0;
+      let sessions = 0;
+      if (job && job.paymentType === 'PREPAID') {
+        sessions = 8;
+        amount = (job.defaultPrice || 0) * sessions;
+      } else if (row && row.remaining > 0) {
+        amount = row.remaining;
+      }
+      this.paymentEditor = { show: true, id: null, jobCode: code, date: todayStr(), amount, method: 'TRANSFER', note: '', sessions };
+    },
+
+    onPaymentJobChange() {
+      const job = this.paymentEditorJob;
+      const row = (this.payroll.rows || []).find(r => r.jobCode === this.paymentEditor.jobCode);
+      if (job && job.paymentType === 'PREPAID') {
+        if (!this.paymentEditor.sessions) this.paymentEditor.sessions = 8;
+        this.paymentEditor.amount = (job.defaultPrice || 0) * this.paymentEditor.sessions;
+      } else {
+        this.paymentEditor.sessions = 0;
+        this.paymentEditor.amount = row && row.remaining > 0 ? row.remaining : 0;
+      }
+    },
+
+    onPaymentSessionsChange() {
+      const job = this.paymentEditorJob;
+      if (job && job.paymentType === 'PREPAID') {
+        this.paymentEditor.amount = (job.defaultPrice || 0) * (Number(this.paymentEditor.sessions) || 0);
+      }
+    },
+
+    async savePayment() {
+      const e = this.paymentEditor;
+      if (!e.jobCode) { this.notify('Hãy chọn Job', true); return; }
+      if (!(Number(e.amount) > 0)) { this.notify('Số tiền phải lớn hơn 0', true); return; }
+      const payload = {
+        jobCode: e.jobCode,
+        monthKey: this.monthKey,
+        date: e.date || todayStr(),
+        amount: Number(e.amount),
+        method: e.method,
+        note: (e.note || '').trim(),
+        sessions: this.paymentEditorJob?.paymentType === 'PREPAID' ? Number(e.sessions) || 0 : 0
+      };
+      if (e.id) await ApiClient.updatePayment(e.id, payload);
+      else await ApiClient.addPayment(payload);
+      this.paymentEditor.show = false;
+      await this.refreshPayroll();
+      this.notify(`Đã ghi nhận ${this.formatMoney(payload.amount)} cho ${this.getJobName(payload.jobCode)}`);
+    },
+
+    deletePayment(p) {
+      this.askConfirm(
+        'Xóa khoản tiền này?',
+        `${this.getJobName(p.jobCode)} · ${this.formatMoney(p.amount)} · nhận ngày ${this.formatDate(p.date)}`,
+        async () => {
+          await ApiClient.deletePayment(p.id);
+          this.paymentEditor.show = false;
+          await this.refreshPayroll();
+          this.notify('Đã xóa khoản tiền');
+        }
+      );
+    },
+
+    closeMonth() {
+      const p = this.payroll;
+      this.askConfirm(
+        `Chốt công tháng ${this.monthLabel}?`,
+        `Phải nhận ${this.formatMoney(p.totalExpected)}, đã nhận ${this.formatMoney(p.totalReceived)}, còn chờ ${this.formatMoney(p.totalOutstanding)}. ` +
+          'Sau khi chốt, lịch tháng này sẽ bị khóa (vẫn ghi nhận tiền được). Có thể Mở chốt khi cần.',
+        async () => {
+          this.payroll = await ApiClient.closeMonth(this.monthKey);
+          this.notify(`Đã chốt công tháng ${this.monthLabel}`);
+        }
+      );
+    },
+
+    reopenMonth() {
+      this.askConfirm(
+        `Mở chốt tháng ${this.monthLabel}?`,
+        'Lịch tháng sẽ được sửa / tích / xóa ca trở lại.',
+        async () => {
+          await ApiClient.reopenMonth(this.monthKey);
+          await this.refreshPayroll();
+          this.notify(`Đã mở chốt tháng ${this.monthLabel}`);
+        }
+      );
+    },
+
+    formatDateTime(iso) {
+      if (!iso) return '';
+      const d = new Date(iso);
+      return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
+    },
+
+    formatDate(dateStr) {
+      if (!dateStr) return '';
+      const [y, m, d] = dateStr.split('-');
+      return `${d}/${m}/${y}`;
+    },
+
+    // ---- Đổ lịch tuần sang tháng ----
+    openSyncModal() {
+      this.syncModal = { show: true, mode: 'SYNC', removeAllStale: false };
+    },
+
+    async executeSyncToMonthly() {
+      if (this.isMonthLocked()) return;
+      if (this.monthlyRows.SANG < this.weeklyRows.SANG) this.monthlyRows.SANG = this.weeklyRows.SANG;
+      if (this.monthlyRows.CHIEU < this.weeklyRows.CHIEU) this.monthlyRows.CHIEU = this.weeklyRows.CHIEU;
+      // Luôn đồng bộ: ca chưa dạy trong tháng = đúng lịch tuần
+      const res = await ApiClient.syncWeeklyToMonthly(this.monthKey, 'SYNC', true);
+      this.syncModal.show = false;
+      this.activeTab = 'monthly';
+      await this.refreshMonthly();
+      const changes = (res.insertedCount || 0) + (res.updatedCount || 0) + (res.removedCount || 0);
+      this.notify(changes === 0
+        ? `Lịch Tháng ${this.monthLabel} đã khớp với lịch tuần, không có gì thay đổi`
+        : `Đã đồng bộ Lịch Tháng ${this.monthLabel}: thêm ${res.insertedCount}, sửa ${res.updatedCount}, bỏ ${res.removedCount} ca`);
+    },
+
+    // ---- Nhân bản tuần ----
+    openDupModal() {
+      if (this.isMonthLocked()) return;
+      const weeks = this.monthWeeks.map(w => w.weekNum);
+      this.dupModal = { show: true, sourceWeek: weeks[0] || 1, targetWeek: weeks[1] || 0 };
+    },
+
+    async executeDuplicateWeek() {
+      const res = await ApiClient.duplicateWeek(this.monthKey, Number(this.dupModal.sourceWeek), Number(this.dupModal.targetWeek));
+      this.dupModal.show = false;
+      await this.refreshMonthly();
+      this.notify(`Đã nhân bản ${res.insertedCount} ca sang tuần mới!`);
+    },
+
+    // ---- Xuất CSV bảng lương ----
+    exportCSV() {
+      if (this.payrollRows.length === 0) {
+        this.notify('Chưa có ca nào để xuất trong phạm vi đang chọn', true);
+        return;
+      }
+      const q = v => `"${String(v).replace(/"/g, '""')}"`;
+      const lines = ['﻿' + ['Job', 'So buoi da day', 'So buoi du kien', 'Doi cho thay khac', 'Don gia', 'Thanh tien da day', 'Tong du kien'].join(',')];
+      this.payrollRows.forEach(r => {
+        lines.push([q(r.name), r.doneCount, r.plannedCount, r.swappedCount, r.defaultRate, r.doneMoney, r.allMoney].join(','));
+      });
+      const t = this.payrollTotals;
+      lines.push([q('TONG CONG'), t.doneCount, t.plannedCount, t.swappedCount, '', t.doneMoney, t.allMoney].join(','));
+
+      const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `Luong_Thang_${this.selectedMonth}_${this.selectedYear}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+      this.notify('Đã tải xuống file CSV lương tháng!');
+    }
+  }
+});
+
+// Mọi lỗi khi gọi API đều hiện thông báo đỏ
+app.config.errorHandler = (err, instance) => {
+  const root = instance?.$root;
+  if (root && typeof root.showError === 'function') root.showError(err);
+  else console.error(err);
+};
+
+app.mount('#app');

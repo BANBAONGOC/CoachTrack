@@ -1,0 +1,2160 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+    <title>Lịch Dạy & Chấm Công Cá Nhân</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%233B78E7'/><text x='50' y='68' font-size='56' text-anchor='middle'>📅</text></svg>">
+
+    <!-- Google Fonts: Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+    <!-- Bootstrap 5 + Icons -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+
+    <link href="./css/style.css?v=20261203-22" rel="stylesheet">
+</head>
+<body>
+<div id="app" v-cloak>
+
+<!-- ===== ĐÃ ĐĂNG NHẬP: toàn bộ ứng dụng ===== -->
+<template v-if="authUser">
+
+    <!-- TOP NAVBAR -->
+    <header class="app-navbar sticky-top py-2 px-3 px-lg-4 mb-3">
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+            <!-- Brand -->
+            <div class="d-flex align-items-center gap-2">
+                <div class="brand-badge">
+                    <i class="bi bi-calendar2-week-fill"></i>
+                </div>
+                <div>
+                    <h1 class="h6 fw-extrabold mb-0 text-dark">Lịch Dạy &amp; Chấm Công Cá Nhân</h1>
+                    <div class="small text-muted" style="font-size: 0.75rem;">Căn chốt khách hàng tuần &amp; Chấm công tính lương tháng</div>
+                </div>
+            </div>
+
+            <!-- Main View Switcher Tabs -->
+            <ul class="nav view-tabs bg-light p-1 rounded-3 border d-none d-md-flex">
+                <li class="nav-item">
+                    <button class="nav-link" :class="{ active: activeTab === 'weekly' }" @click="activeTab = 'weekly'">
+                        <i class="bi bi-grid-3x3-gap-fill me-1"></i>
+                        Lịch cố định tuần
+                    </button>
+                </li>
+                <li class="nav-item">
+                    <button class="nav-link" :class="{ active: activeTab === 'monthly' }" @click="activeTab = 'monthly'">
+                        <i class="bi bi-calendar-check-fill me-1"></i>
+                        Lịch tháng &amp; chấm công
+                    </button>
+                </li>
+                <li class="nav-item">
+                    <button class="nav-link" :class="{ active: activeTab === 'payroll' }" @click="activeTab = 'payroll'">
+                        <i class="bi bi-wallet2 me-1"></i>
+                        Chốt công &amp; thu tiền
+                    </button>
+                </li>
+            </ul>
+
+            <!-- Right Utilities -->
+            <div class="d-flex align-items-center gap-2">
+                <span class="api-pill" :class="backendConnected ? 'ok' : 'down'" :title="backendConnected ? 'Đã kết nối C# API + MongoDB' : 'Mất kết nối API'">
+                    <span class="dot"></span>{{ backendConnected ? 'Đã kết nối' : 'Mất kết nối' }}
+                </span>
+                <div class="dropdown">
+                    <button class="btn btn-light border btn-sm rounded-3" data-bs-toggle="dropdown" title="Tùy chọn dữ liệu">
+                        <span class="user-initial">{{ (authUser.displayName || authUser.username || '?').trim().charAt(0).toUpperCase() }}</span><i class="bi bi-three-dots-vertical"></i>
+                    </button>
+                    <ul class="dropdown-menu dropdown-menu-end shadow-sm border-0 rounded-3 small">
+                        <li class="px-3 pt-1 pb-2">
+                            <div class="fw-bold text-dark">{{ authUser.displayName }}</div>
+                            <div class="text-muted" style="font-size: 0.72rem;">@{{ authUser.username }}</div>
+                        </li>
+                        <li>
+                            <button class="dropdown-item" @click="openAccountModal">
+                                <i class="bi bi-person-gear text-secondary me-2"></i> Tài khoản &amp; mật khẩu
+                            </button>
+                        </li>
+                        <li><hr class="dropdown-divider"></li>
+                        <li>
+                            <button class="dropdown-item" @click="exportCSV">
+                                <i class="bi bi-file-earmark-spreadsheet text-success me-2"></i> Xuất file CSV lương tháng
+                            </button>
+                        </li>
+                        <li>
+                            <button class="dropdown-item" @click="openDupModal">
+                                <i class="bi bi-copy text-primary me-2"></i> Nhân bản lịch 1 tuần trong tháng
+                            </button>
+                        </li>
+                        <li v-if="isSmallScreen">
+                            <button class="dropdown-item" @click="setDesktopView(!forceDesktop)">
+                                <i class="bi me-2" :class="forceDesktop ? 'bi-phone' : 'bi-display'"></i>
+                                {{ forceDesktop ? 'Về bản điện thoại' : 'Xem bản máy tính (toàn bộ bảng)' }}
+                            </button>
+                        </li>
+                        <li><hr class="dropdown-divider"></li>
+                        <li>
+                            <button class="dropdown-item" @click="loadAllData">
+                                <i class="bi bi-arrow-clockwise me-2"></i> Tải lại dữ liệu từ MongoDB
+                            </button>
+                        </li>
+                        <li>
+                            <button class="dropdown-item text-danger" @click="logout">
+                                <i class="bi bi-box-arrow-right me-2"></i> Đăng xuất
+                            </button>
+                        </li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <main class="container-fluid px-3 px-lg-4" :class="{ editing: editMode }">
+
+        <!-- Lỗi kết nối Backend / MongoDB -->
+        <div v-if="backendError" class="alert alert-danger d-flex align-items-center justify-content-between gap-2 rounded-3 py-2">
+            <div class="small fw-semibold"><i class="bi bi-exclamation-triangle-fill me-2"></i>{{ backendError }}</div>
+            <button class="btn btn-sm btn-danger rounded-3" @click="loadAllData">Thử kết nối lại</button>
+        </div>
+
+        <!-- =========================================================
+             1. CỌ TÔ LỊCH 1 CHẠM (DANH SÁCH JOB)
+        ========================================================= -->
+        <section v-if="!isMobile && activeTab !== 'payroll' && editMode" class="surface-box p-3 mb-3 brush-panel">
+            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                <div class="d-flex align-items-center gap-2">
+                    <span class="badge bg-primary bg-opacity-10 text-primary fw-bold px-2 py-1">
+                        <i class="bi bi-brush-fill me-1"></i> CỌ TÔ LỊCH 1 CHẠM
+                    </span>
+                    <span class="small text-muted">
+                        Chọn 1 màu Job bên dưới rồi bấm thẳng vào ô trên bảng · <strong>Click đúp</strong> vào ô để sửa giờ/sân
+                    </span>
+                </div>
+                <div class="d-flex align-items-center gap-2">
+                    <button class="btn btn-sm btn-outline-primary rounded-3 fw-semibold" @click="openJobModal(null)">
+                        <i class="bi bi-plus-lg me-1"></i> Thêm Job
+                    </button>
+                </div>
+            </div>
+
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                <div
+                    v-for="job in jobs"
+                    :key="job.code"
+                    class="job-chip"
+                    :class="{ 'active-brush': activeBrush === job.code }"
+                    :style="{ backgroundColor: job.colorHex, color: job.textColorHex }"
+                    @click="selectBrush(job.code)"
+                    :title="`Giờ mặc định: ${job.defaultTimeText || '—'} | Đơn giá: ${formatMoney(job.defaultPrice)}`"
+                >
+                    <span>{{ job.name }}</span>
+                    <span v-if="job.defaultTimeText" class="opacity-75 fw-normal" style="font-size: 0.72rem;">({{ job.defaultTimeText }})</span>
+                    <button
+                        type="button"
+                        class="btn btn-sm p-0 ms-1 border-0 bg-transparent"
+                        :style="{ color: job.textColorHex }"
+                        @click.stop="openJobModal(job)"
+                        title="Sửa Job & Đơn giá"
+                    >
+                        <i class="bi bi-pencil-fill" style="font-size: 0.7rem;"></i>
+                    </button>
+                </div>
+
+                <span v-if="!loading && backendConnected && jobs.length === 0" class="small text-danger fw-semibold">
+                    <i class="bi bi-info-circle me-1"></i>Database chưa có Job nào — bấm <strong>Thêm Job</strong> để tạo Job đầu tiên
+                </span>
+
+                <div
+                    class="job-chip eraser-chip"
+                    :class="{ 'active-brush': activeBrush === 'ERASER' }"
+                    @click="selectBrush('ERASER')"
+                    title="Chọn tẩy rồi bấm vào ô để xóa"
+                >
+                    <i class="bi bi-eraser-fill"></i>
+                    <span>Tẩy / Xóa ô</span>
+                </div>
+            </div>
+        </section>
+
+        <!-- =========================================================
+             TAB 1: LỊCH CỐ ĐỊNH TUẦN (CĂN CHỐT KHÁCH)
+        ========================================================= -->
+        <section v-if="!isMobile && activeTab === 'weekly'">
+
+            <!-- Check nhanh lịch rảnh -->
+            <div class="surface-box p-3 mb-3 border-start border-4 border-primary">
+                <div class="row g-2 align-items-center">
+                    <div class="col-12 col-xl-auto">
+                        <div class="fw-bold text-dark small d-flex align-items-center gap-1">
+                            <i class="bi bi-search-heart-fill text-primary fs-6"></i>
+                            <span>CHECK NHANH LỊCH RẢNH KHI KHÁCH HỎI:</span>
+                        </div>
+                    </div>
+
+                    <div class="col-6 col-sm-3 col-xl-auto">
+                        <select class="form-select form-select-sm rounded-3 fw-semibold" v-model.number="quickCheck.day">
+                            <option :value="2">Thứ 2 (T2)</option>
+                            <option :value="3">Thứ 3 (T3)</option>
+                            <option :value="4">Thứ 4 (T4)</option>
+                            <option :value="5">Thứ 5 (T5)</option>
+                            <option :value="6">Thứ 6 (T6)</option>
+                            <option :value="7">Thứ 7 (T7)</option>
+                            <option :value="8">Chủ Nhật (CN)</option>
+                        </select>
+                    </div>
+
+                    <div class="col-6 col-sm-3 col-xl-auto">
+                        <input
+                            type="text"
+                            class="form-control form-control-sm rounded-3 fw-semibold"
+                            v-model="quickCheck.timeRange"
+                            placeholder="VD: 17h-18h30"
+                        >
+                    </div>
+
+                    <div class="col-6 col-sm-3 col-xl-auto">
+                        <select class="form-select form-select-sm rounded-3" v-model="quickCheck.jobCode">
+                            <option v-if="jobs.length === 0" value="">(Chưa có Job)</option>
+                            <option v-for="j in jobs" :key="j.code" :value="j.code">{{ j.name }}</option>
+                        </select>
+                    </div>
+
+                    <div class="col-6 col-sm-3 col-xl-auto">
+                        <input
+                            type="text"
+                            class="form-control form-control-sm rounded-3"
+                            v-model="quickCheck.venue"
+                            placeholder="Sân / Bể (tùy chọn)"
+                        >
+                    </div>
+
+                    <div class="col-12 col-xl d-flex flex-wrap align-items-center justify-content-between gap-2">
+                        <div v-if="quickCheckResult.valid">
+                            <span
+                                v-if="!quickCheckResult.conflict"
+                                class="badge bg-success bg-opacity-10 text-success border border-success border-opacity-25 px-3 py-2 rounded-3 fw-semibold"
+                            >
+                                <i class="bi bi-check-circle-fill me-1"></i>
+                                Rảnh! Không trùng ca nào ({{ quickCheckResult.sessionLabel }})
+                            </span>
+                            <span
+                                v-else
+                                class="badge bg-danger bg-opacity-10 text-danger border border-danger border-opacity-25 px-3 py-2 rounded-3 fw-semibold"
+                            >
+                                <i class="bi bi-exclamation-triangle-fill me-1"></i>
+                                Trùng với ca {{ quickCheckResult.conflict.jobName }} ({{ quickCheckResult.conflict.timeText }})
+                            </span>
+                        </div>
+                        <div v-else class="small text-muted">
+                            Nhập giờ dạng <code>17h-18h30</code> để kiểm tra
+                        </div>
+
+                        <button
+                            class="btn btn-sm rounded-3 fw-bold px-3"
+                            :class="quickCheckResult.conflict ? 'btn-outline-danger' : 'btn-success'"
+                            :disabled="!quickCheckResult.valid"
+                            @click="bookQuickCheckSlot"
+                        >
+                            <i class="bi bi-plus-circle-fill me-1"></i> Chốt &amp; Điền vào bảng
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Thanh công cụ -->
+            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    <div class="btn-group bg-white p-1 rounded-3 border shadow-sm">
+                        <button
+                            class="btn btn-sm rounded-2 fw-semibold px-3"
+                            :class="!hideSunday ? 'btn-primary' : 'btn-white text-muted'"
+                            @click="hideSunday = false"
+                        >
+                            Cả tuần (T2 – CN)
+                        </button>
+                        <button
+                            class="btn btn-sm rounded-2 fw-semibold px-3"
+                            :class="hideSunday ? 'btn-primary' : 'btn-white text-muted'"
+                            @click="hideSunday = true"
+                        >
+                            Chỉ hiện T2 – T7
+                        </button>
+                    </div>
+
+                    <span v-if="weeklyConflictsList.length === 0" class="badge bg-white text-success border px-3 py-2 rounded-3 fw-semibold">
+                        <i class="bi bi-shield-check me-1"></i> Lịch tuần chuẩn, không có ca trùng giờ
+                    </span>
+                    <span v-else class="badge bg-danger text-white px-3 py-2 rounded-3 fw-semibold">
+                        <i class="bi bi-exclamation-octagon-fill me-1"></i>
+                        Cảnh báo: Có {{ weeklyConflictsList.length }} ngày bị trùng giờ ({{ weeklyConflictsList.join(', ') }})
+                    </span>
+                </div>
+
+                <div class="d-flex flex-wrap gap-2">
+                    <button
+                        class="btn btn-sm rounded-3 fw-bold px-3 py-2"
+                        :class="editMode ? 'btn-warning' : 'btn-outline-dark'"
+                        @click="toggleEditMode"
+                    >
+                        <i class="bi me-1" :class="editMode ? 'bi-check2-circle' : 'bi-pencil-square'"></i>
+                        {{ editMode ? 'Xong, khóa bảng' : 'Sửa bảng' }}
+                    </button>
+                    <button class="btn btn-primary btn-sm rounded-3 fw-bold px-3 py-2 shadow-sm" @click="openSyncModal">
+                        <i class="bi bi-arrow-repeat me-1"></i> Đồng bộ sang Lịch Tháng
+                    </button>
+                </div>
+            </div>
+
+            <!-- BẢNG LỊCH TUẦN -->
+            <div class="sheet-wrapper shadow-sm mb-3">
+                <table class="sheet-table">
+                    <thead>
+                        <tr class="sheet-week-header">
+                            <th class="sticky-col-time">Thời gian</th>
+                            <th v-for="col in visibleWeekCols" :key="col.index" :class="{ 'is-weekend': col.index >= 7 }">{{ col.label }}</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <template v-for="session in ['SANG', 'CHIEU']" :key="'W_' + session">
+                            <tr
+                                v-for="(n, rIdx) in weeklyRows[session]"
+                                :key="session + '_' + rIdx"
+                                :class="[{ 'row-session-end': session === 'SANG' && rIdx === weeklyRows.SANG - 1 }, session === 'SANG' ? 'band-sang' : 'band-chieu']"
+                            >
+                                <td
+                                    v-if="rIdx === 0"
+                                    :rowspan="weeklyRows[session]"
+                                    class="sticky-col-time"
+                                    :class="session === 'SANG' ? 'cell-session-sang' : 'cell-session-chieu'"
+                                >
+                                    <div class="py-2">
+                                        <div class="sess-label">
+                                            <i class="bi" :class="session === 'SANG' ? 'bi-brightness-high-fill' : 'bi-moon-stars-fill'"></i>
+                                            <span>{{ session === 'SANG' ? 'Sáng' : 'Chiều' }}</span>
+                                        </div>
+                                        <div v-if="editMode" class="row-btns">
+                                            <button
+                                                class="btn btn-sm btn-outline-dark py-0 px-2 rounded-2 fw-semibold"
+                                                style="font-size: 0.68rem;"
+                                                @click="addWeeklyRow(session)"
+                                                :title="session === 'SANG' ? 'Thêm dòng ca sáng' : 'Thêm dòng ca chiều'"
+                                            >
+                                                + Dòng
+                                            </button>
+                                            <button
+                                                class="btn btn-sm btn-outline-danger py-0 px-2 rounded-2 fw-semibold"
+                                                style="font-size: 0.68rem;"
+                                                :disabled="weeklyRows[session] <= 1"
+                                                @click="removeWeeklyRow(session)"
+                                                title="Xóa dòng cuối cùng"
+                                            >
+                                                − Dòng
+                                            </button>
+                                        </div>
+                                    </div>
+                                </td>
+
+                                <td
+                                    v-for="col in visibleWeekCols"
+                                    :key="session + '_' + col.index + '_' + rIdx"
+                                    class="slot-cell"
+                                    :class="{ 'is-weekend': col.index >= 7 }"
+                                    @click="handleWeeklyCellClick(col.index, session, rIdx)"
+                                    @dblclick="openWeeklyCellEditor(col.index, session, rIdx)"
+                                >
+                                    <template v-if="getWeeklyCell(col.index, session, rIdx)">
+                                        <div
+                                            class="slot-filled job-card"
+                                            :class="{ 'slot-conflict': isWeeklyCellConflicted(col.index, session, rIdx) }"
+                                            :style="getJobCardStyle(getWeeklyCell(col.index, session, rIdx).jobCode)"
+                                            :title="getWeeklyCellTooltip(getWeeklyCell(col.index, session, rIdx))"
+                                        >
+                                            <span class="card-job">{{ getJobName(getWeeklyCell(col.index, session, rIdx).jobCode) }}</span>
+                                            <span v-if="getWeeklyCell(col.index, session, rIdx).displayText" class="card-line">
+                                                <i class="bi bi-clock"></i>{{ getWeeklyCell(col.index, session, rIdx).displayText }}
+                                            </span>
+                                            <span v-if="getWeeklyCell(col.index, session, rIdx).venue" class="card-line">
+                                                <i class="bi bi-geo-alt"></i>{{ getWeeklyCell(col.index, session, rIdx).venue }}
+                                            </span>
+                                            <span v-if="getWeeklyCell(col.index, session, rIdx).note" class="card-line card-note">
+                                                <i class="bi bi-chat-left-text"></i>{{ getWeeklyCell(col.index, session, rIdx).note }}
+                                            </span>
+
+                                            <span v-if="isWeeklyCellConflicted(col.index, session, rIdx)" class="conflict-badge">
+                                                ⚠️ Trùng ca
+                                            </span>
+
+                                            <div class="slot-actions-hover">
+                                                <button
+                                                    type="button"
+                                                    class="slot-mini-btn"
+                                                    @click.stop="openWeeklyCellEditor(col.index, session, rIdx)"
+                                                    title="Sửa giờ / sân"
+                                                >
+                                                    <i class="bi bi-pencil"></i>
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    class="slot-mini-btn text-danger"
+                                                    @click.stop="clearWeeklyCell(col.index, session, rIdx)"
+                                                    title="Xóa ô"
+                                                >
+                                                    <i class="bi bi-x-lg"></i>
+                                                </button>
+                                            </div>
+                                        </div>
+                                    </template>
+                                </td>
+                            </tr>
+                        </template>
+
+                        <!-- DÒNG KHUNG GIỜ TRỐNG -->
+                        <tr class="free-summary-row">
+                            <td class="sticky-col-time fw-bold text-dark bg-light">
+                                <i class="bi bi-clock-history d-block"></i>
+                                Lịch bận / trống
+                            </td>
+                            <td v-for="col in visibleWeekCols" :key="'FREE_' + col.index" class="text-start" :class="{ 'is-weekend': col.index >= 7 }">
+                                <span v-if="getColumnFreeSummary(col.index).empty" class="free-chip free-all">
+                                    <i class="bi bi-check-circle-fill"></i>Trống cả ngày
+                                </span>
+                                <template v-else>
+                                    <div class="free-line">
+                                        <i class="bi bi-brightness-high"></i>
+                                        <span v-if="getColumnFreeSummary(col.index).sang.length === 0" class="free-chip free-ok">Trống</span>
+                                        <span v-for="(t, ti) in getColumnFreeSummary(col.index).sang" :key="'s' + ti" class="free-chip free-busy">{{ t }}</span>
+                                    </div>
+                                    <div class="free-line">
+                                        <i class="bi bi-moon-stars"></i>
+                                        <span v-if="getColumnFreeSummary(col.index).chieu.length === 0" class="free-chip free-ok">Trống</span>
+                                        <span v-for="(t, ti) in getColumnFreeSummary(col.index).chieu" :key="'c' + ti" class="free-chip free-busy">{{ t }}</span>
+                                    </div>
+                                </template>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="small text-muted d-flex flex-wrap gap-3">
+                <span><i class="bi bi-mouse me-1"></i><strong>Click 1 lần:</strong> Tô màu Job đang chọn</span>
+                <span><i class="bi bi-cursor-text me-1"></i><strong>Click đúp vào ô:</strong> Sửa giờ dạy &amp; tên sân/bể</span>
+                <span><i class="bi bi-check2-square me-1"></i><strong>Ca nối tiếp:</strong> VD <code>16h30-17h30</code> và <code>17h30-19h</code> hoàn toàn hợp lệ, không báo trùng</span>
+            </div>
+        </section>
+
+        <!-- =========================================================
+             TAB 2: LỊCH THÁNG & CHẤM CÔNG
+        ========================================================= -->
+        <section v-if="!isMobile && activeTab === 'monthly'">
+
+            <div class="surface-box p-3 mb-3">
+                <div class="d-flex flex-wrap align-items-center justify-content-between gap-3">
+                    <div class="d-flex align-items-center gap-2">
+                        <button class="btn btn-light border btn-sm rounded-3 px-2 py-1" @click="changeMonth(-1)">
+                            <i class="bi bi-chevron-left"></i>
+                        </button>
+                        <div class="fw-bold fs-5 text-dark px-2">
+                            Lịch làm việc Tháng {{ monthLabel }}
+                        </div>
+                        <button class="btn btn-light border btn-sm rounded-3 px-2 py-1" @click="changeMonth(1)">
+                            <i class="bi bi-chevron-right"></i>
+                        </button>
+                    </div>
+
+                    <div class="d-flex flex-wrap align-items-center gap-2 small">
+                        <button
+                            class="btn btn-sm btn-help rounded-3"
+                            :class="{ active: showHelp }"
+                            @click="showHelp = !showHelp"
+                            title="Hướng dẫn chấm công"
+                        >
+                            <i class="bi bi-question-lg"></i>
+                        </button>
+                        <button
+                        class="btn btn-sm rounded-3 fw-bold px-3"
+                        :class="editMode ? 'btn-warning' : 'btn-outline-dark'"
+                        @click="toggleEditMode"
+                    >
+                        <i class="bi me-1" :class="editMode ? 'bi-check2-circle' : 'bi-pencil-square'"></i>
+                        {{ editMode ? 'Xong, khóa bảng' : 'Sửa bảng' }}
+                    </button>
+                        <button class="btn btn-outline-primary btn-sm rounded-3 fw-semibold" @click="openSyncModal">
+                            <i class="bi bi-arrow-repeat me-1"></i> Đồng bộ từ Lịch Tuần
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <div v-if="showHelp" class="help-panel mb-3">
+                <div><span class="help-key"><i class="bi bi-circle"></i></span><strong>Bấm nút tròn</strong> ở ca = đã dạy (tính tiền). Chỉ bấm được sau giờ kết thúc ca.</div>
+                <div><span class="help-key"><i class="bi bi-x-lg"></i></span><strong>Rê chuột → bấm ✕</strong> = báo nghỉ (không tính tiền, đồng bộ không điền lại).</div>
+                <div><span class="help-key"><i class="bi bi-mouse2"></i></span><strong>Chuột phải</strong> vào ca = đổi nhanh Dự kiến → Đã dạy → Nghỉ.</div>
+                <div><span class="help-key"><i class="bi bi-hand-index"></i></span><strong>Bấm đúp</strong> vào ca = sửa giờ / sân / giá, đổi ca cho thầy khác.</div>
+                <div><span class="help-key"><i class="bi bi-pencil-square"></i></span><strong>Sửa bảng</strong> = hiện cọ Job để tô / xóa ô, thêm / bớt dòng.</div>
+            </div>
+
+            <div v-if="payroll.isClosed" class="alert alert-warning d-flex flex-wrap align-items-center justify-content-between gap-2 rounded-3 py-2">
+                <div class="small fw-semibold">
+                    <i class="bi bi-lock-fill me-1"></i>
+                    Tháng {{ monthLabel }} đã chốt công — lịch đang bị khóa, không sửa / tích / xóa ca được.
+                </div>
+                <button class="btn btn-sm btn-outline-dark rounded-3" @click="activeTab = 'payroll'">Xem bảng chốt công</button>
+            </div>
+
+            <!-- BẢNG LỊCH THÁNG -->
+            <div class="sheet-wrapper shadow-sm mb-4">
+                <table class="monthly-table">
+                    <thead>
+                        <tr>
+                            <th rowspan="3" class="sticky-col-time th-time-corner fw-extrabold text-dark">
+                                Thời gian<br>
+                                <span class="small fw-normal text-muted">Thứ / Ngày</span>
+                            </th>
+                            <th
+                                v-for="wk in monthWeeks"
+                                :key="'WK_' + wk.weekNum"
+                                :colspan="wk.days.length"
+                                class="week-group-th"
+                            >
+                                TUẦN {{ wk.weekNum }}
+                            </th>
+                        </tr>
+                        <tr>
+                            <th
+                                v-for="d in monthDays"
+                                :key="'DN_' + d.dateStr"
+                                class="day-name-th"
+                                :class="{ 'week-divider-right': isEndOfWeek(d), 'is-today': d.isToday, 'is-weekend': d.jsDay === 0 || d.jsDay === 6 }"
+                            >
+                                {{ d.dayUpper }}
+                            </th>
+                        </tr>
+                        <tr>
+                            <th
+                                v-for="d in monthDays"
+                                :key="'DD_' + d.dateStr"
+                                class="day-date-th"
+                                :class="{ 'week-divider-right': isEndOfWeek(d), 'is-today': d.isToday, 'is-weekend': d.jsDay === 0 || d.jsDay === 6 }"
+                            >
+                                {{ d.displayFull }}
+                                <span v-if="d.isToday" class="today-tag">Hôm nay</span>
+                            </th>
+                        </tr>
+                    </thead>
+
+                    <tbody>
+                        <template v-for="session in ['SANG', 'CHIEU']" :key="'M_' + session">
+                            <tr
+                                v-for="(n, rIdx) in monthlyRows[session]"
+                                :key="'M' + session + '_' + rIdx"
+                                :class="[{ 'row-session-end': session === 'SANG' && rIdx === monthlyRows.SANG - 1 }, session === 'SANG' ? 'band-sang' : 'band-chieu']"
+                            >
+                                <td
+                                    v-if="rIdx === 0"
+                                    :rowspan="monthlyRows[session]"
+                                    class="sticky-col-time"
+                                    :class="session === 'SANG' ? 'cell-session-sang' : 'cell-session-chieu'"
+                                >
+                                    <div class="sess-label">
+                                        <i class="bi" :class="session === 'SANG' ? 'bi-brightness-high-fill' : 'bi-moon-stars-fill'"></i>
+                                        <span>{{ session === 'SANG' ? 'Sáng' : 'Chiều' }}</span>
+                                    </div>
+                                    <div v-if="editMode" class="row-btns">
+                                        <button
+                                            class="btn btn-sm btn-outline-dark py-0 px-2 rounded-2"
+                                            style="font-size: 0.65rem;"
+                                            @click="addMonthlyRow(session)"
+                                            title="Thêm dòng"
+                                        >
+                                            + Dòng
+                                        </button>
+                                        <button
+                                            class="btn btn-sm btn-outline-danger py-0 px-2 rounded-2"
+                                            style="font-size: 0.65rem;"
+                                            :disabled="monthlyRows[session] <= 1"
+                                            @click="removeMonthlyRow(session)"
+                                            title="Xóa dòng cuối cùng"
+                                        >
+                                            − Dòng
+                                        </button>
+                                    </div>
+                                </td>
+
+                                <td
+                                    v-for="d in monthDays"
+                                    :key="'M' + session + d.dateStr + '_' + rIdx"
+                                    class="m-slot-cell"
+                                    :class="{ 'week-divider-right': isEndOfWeek(d), 'is-today': d.isToday, 'is-weekend': d.jsDay === 0 || d.jsDay === 6 }"
+                                    @click="handleMonthlyCellClick(d.dateStr, session, rIdx)"
+                                    @dblclick="openMonthlyCellEditor(d.dateStr, session, rIdx)"
+                                    @contextmenu.prevent="cycleMonthlyStatus(d.dateStr, session, rIdx)"
+                                >
+                                    <template v-if="getMonthlyCell(d.dateStr, session, rIdx)">
+                                        <div
+                                            class="m-pill job-card"
+                                            :class="getMonthlyPillClasses(getMonthlyCell(d.dateStr, session, rIdx))"
+                                            :style="getJobCardStyle(getMonthlyCell(d.dateStr, session, rIdx).jobCode)"
+                                            :title="getMonthlyCellTooltip(getMonthlyCell(d.dateStr, session, rIdx))"
+                                        >
+                                            <span class="m-pill-body">
+                                                <span class="card-job">
+                                                    <i v-if="isCellLocked(getMonthlyCell(d.dateStr, session, rIdx))" class="bi bi-lock-fill" title="Job đã chốt công"></i>
+                                                    {{ getJobName(getMonthlyCell(d.dateStr, session, rIdx).jobCode) }}
+                                                </span>
+                                                <span
+                                                    v-if="getMonthlyCell(d.dateStr, session, rIdx).displayText && getMonthlyCell(d.dateStr, session, rIdx).displayText !== getJobName(getMonthlyCell(d.dateStr, session, rIdx).jobCode)"
+                                                    class="card-line"
+                                                ><i class="bi bi-clock"></i>{{ getMonthlyCell(d.dateStr, session, rIdx).displayText }}</span>
+                                                <span v-if="getMonthlyCell(d.dateStr, session, rIdx).venue" class="card-line"><i class="bi bi-geo-alt"></i>{{ getMonthlyCell(d.dateStr, session, rIdx).venue }}</span>
+                                                <span v-if="getMonthlyCell(d.dateStr, session, rIdx).status === 'SWAPPED'" class="card-swap">
+                                                    <i class="bi bi-arrow-left-right"></i>{{ getMonthlyCell(d.dateStr, session, rIdx).substituteName }} dạy thay
+                                                </span>
+                                                <span v-if="getMonthlyCell(d.dateStr, session, rIdx).status === 'OFF'" class="card-off">
+                                                    <i class="bi bi-slash-circle"></i>Nghỉ{{ getMonthlyCell(d.dateStr, session, rIdx).note ? ' · ' + getMonthlyCell(d.dateStr, session, rIdx).note : '' }}
+                                                </span>
+                                            </span>
+                                            <button
+                                                v-if="getMonthlyCell(d.dateStr, session, rIdx).status === 'PLANNED'"
+                                                type="button"
+                                                class="quick-btn quick-off"
+                                                title="Báo nghỉ ca này (không tính tiền, đồng bộ sẽ không điền lại)"
+                                                @click.stop="markOff(d.dateStr, session, rIdx)"
+                                            >
+                                                <i class="bi bi-x-lg"></i>
+                                            </button>
+                                            <button
+                                                v-if="getMonthlyCell(d.dateStr, session, rIdx).status === 'OFF'"
+                                                type="button"
+                                                class="quick-btn quick-undo"
+                                                title="Hủy báo nghỉ (về Dự kiến)"
+                                                @click.stop="undoOff(d.dateStr, session, rIdx)"
+                                            >
+                                                <i class="bi bi-arrow-counterclockwise"></i>
+                                            </button>
+                                            <button
+                                                v-if="getMonthlyCell(d.dateStr, session, rIdx).status === 'PLANNED' || getMonthlyCell(d.dateStr, session, rIdx).status === 'DONE'"
+                                                type="button"
+                                                class="check-circle-btn"
+                                                :class="{
+                                                    'is-checked': getMonthlyCell(d.dateStr, session, rIdx).status === 'DONE',
+                                                    'not-yet': !doneCheck(getMonthlyCell(d.dateStr, session, rIdx)).ok
+                                                }"
+                                                @click.stop="toggleMonthlyDone(d.dateStr, session, rIdx)"
+                                                :title="getMonthlyCell(d.dateStr, session, rIdx).status === 'DONE'
+                                                    ? 'Đã chấm công (Bấm để bỏ tích)'
+                                                    : (doneCheck(getMonthlyCell(d.dateStr, session, rIdx)).ok ? 'Bấm để chấm công đã dạy' : doneCheck(getMonthlyCell(d.dateStr, session, rIdx)).reason)"
+                                            >
+                                                <i v-if="getMonthlyCell(d.dateStr, session, rIdx).status === 'DONE'" class="bi bi-check-lg fw-bold"></i>
+                                                <i v-else-if="!doneCheck(getMonthlyCell(d.dateStr, session, rIdx)).ok" class="bi bi-clock"></i>
+                                            </button>
+                                        </div>
+                                    </template>
+                                </td>
+                            </tr>
+                        </template>
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="month-legend mb-3">
+                <span><span class="lg lg-done"><i class="bi bi-check-lg"></i></span>Đã dạy (tính tiền)</span>
+                <span><span class="lg lg-planned"></span>Chưa dạy</span>
+                <span><span class="lg lg-notyet"><i class="bi bi-clock"></i></span>Chưa tới giờ kết thúc (chưa chấm được)</span>
+                <span><span class="lg lg-overdue"></span>Đã qua ngày mà chưa tích</span>
+                <span><span class="lg lg-off"></span>OFF / nghỉ</span>
+                <span><span class="lg lg-swap"></span>Đổi cho thầy khác</span>
+                <span><span class="lg lg-today"></span>Hôm nay</span>
+            </div>
+
+            <!-- BẢNG TỔNG KẾT SỐ BUỔI & TIỀN LƯƠNG -->
+            <div class="surface-box overflow-hidden">
+                <div class="p-3 border-bottom bg-light d-flex flex-wrap align-items-center justify-content-between gap-2">
+                    <div>
+                        <h2 class="h6 fw-extrabold mb-0 text-dark">
+                            <i class="bi bi-cash-coin text-success me-2"></i>
+                            Bảng Tổng Kết Số Buổi &amp; Tiền Lương Tự Động
+                        </h2>
+                        <div class="small text-muted">
+                            Bấm vào tên 1 Job bên dưới để <strong>làm nổi bật</strong> các ca của Job đó trên bảng lịch
+                        </div>
+                    </div>
+
+                    <div class="d-flex flex-wrap align-items-center gap-2">
+                        <div class="btn-group bg-white p-1 rounded-3 border">
+                            <button
+                                class="btn btn-sm rounded-2 fw-semibold"
+                                :class="summaryWeekFilter === 'ALL' ? 'btn-primary' : 'btn-white text-muted'"
+                                @click="setSummaryFilter('ALL')"
+                            >
+                                Cả tháng {{ monthLabel }}
+                            </button>
+                            <button
+                                v-for="wk in monthWeeks"
+                                :key="'FILT_' + wk.weekNum"
+                                class="btn btn-sm rounded-2 fw-semibold"
+                                :class="summaryWeekFilter === wk.weekNum ? 'btn-primary' : 'btn-white text-muted'"
+                                @click="setSummaryFilter(wk.weekNum)"
+                            >
+                                Tuần {{ wk.weekNum }}
+                            </button>
+                        </div>
+
+                        <button
+                            v-if="highlightedJobCode"
+                            class="btn btn-sm btn-outline-dark rounded-3"
+                            @click="highlightedJobCode = null"
+                        >
+                            Bỏ highlight
+                        </button>
+                    </div>
+                </div>
+
+                <div class="row g-0 border-bottom text-center bg-white">
+                    <div class="col-6 col-md-3 p-3 border-end">
+                        <div class="small text-muted fw-semibold">Đã chấm công</div>
+                        <div class="fs-4 fw-extrabold text-success">{{ payrollTotals.doneCount }} <span class="fs-6 fw-normal">buổi</span></div>
+                    </div>
+                    <div class="col-6 col-md-3 p-3 border-end">
+                        <div class="small text-muted fw-semibold">Dự kiến chưa dạy</div>
+                        <div class="fs-4 fw-extrabold text-secondary">{{ payrollTotals.plannedCount }} <span class="fs-6 fw-normal">buổi</span></div>
+                    </div>
+                    <div class="col-6 col-md-3 p-3 border-end">
+                        <div class="small text-muted fw-semibold">Thực nhận (Đã dạy)</div>
+                        <div class="fs-4 fw-extrabold text-primary">{{ formatMoney(payrollTotals.doneMoney) }}</div>
+                    </div>
+                    <div class="col-6 col-md-3 p-3">
+                        <div class="small text-muted fw-semibold">Tổng dự kiến (Nếu dạy đủ)</div>
+                        <div class="fs-4 fw-extrabold text-dark">{{ formatMoney(payrollTotals.allMoney) }}</div>
+                    </div>
+                </div>
+
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0">
+                        <thead class="table-light small text-uppercase text-muted">
+                            <tr>
+                                <th class="ps-4 py-3">Job / Lớp dạy</th>
+                                <th class="py-3 text-center">Số buổi đã chấm</th>
+                                <th class="py-3 text-center">Số buổi dự kiến</th>
+                                <th class="py-3 text-center">Đổi cho thầy khác</th>
+                                <th class="py-3 text-end">Đơn giá / buổi</th>
+                                <th class="py-3 text-end">Thành tiền đã dạy</th>
+                                <th class="pe-4 py-3 text-end">Tổng dự kiến tháng</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr
+                                v-for="row in payrollRows"
+                                :key="row.jobCode"
+                                style="cursor: pointer;"
+                                :class="{ 'table-primary': highlightedJobCode === row.jobCode }"
+                                @click="toggleHighlightJob(row.jobCode)"
+                            >
+                                <td class="ps-4 py-2">
+                                    <span class="badge px-3 py-2 fw-bold" :style="{ backgroundColor: row.color, color: row.textColor }">
+                                        {{ row.name }}
+                                    </span>
+                                </td>
+                                <td class="py-2 text-center fw-bold text-success">{{ row.doneCount }} buổi</td>
+                                <td class="py-2 text-center text-muted">{{ row.plannedCount }} buổi</td>
+                                <td class="py-2 text-center" :class="row.swappedCount ? 'text-warning-emphasis fw-semibold' : 'text-muted'">{{ row.swappedCount }} buổi</td>
+                                <td class="py-2 text-end text-muted">{{ formatMoney(row.defaultRate) }}</td>
+                                <td class="py-2 text-end fw-bold text-primary">{{ formatMoney(row.doneMoney) }}</td>
+                                <td class="pe-4 py-2 text-end fw-semibold text-dark">{{ formatMoney(row.allMoney) }}</td>
+                            </tr>
+                            <tr v-if="payrollRows.length === 0">
+                                <td colspan="7" class="text-center py-4 text-muted">
+                                    Chưa có lịch dạy nào trong phạm vi đang chọn.
+                                </td>
+                            </tr>
+                        </tbody>
+                        <tfoot v-if="payrollRows.length > 0" class="table-light border-top border-2 fw-bold">
+                            <tr>
+                                <td class="ps-4 py-3">TỔNG CỘNG</td>
+                                <td class="py-3 text-center text-success">{{ payrollTotals.doneCount }} buổi</td>
+                                <td class="py-3 text-center text-muted">{{ payrollTotals.plannedCount }} buổi</td>
+                                <td class="py-3 text-center text-warning-emphasis">{{ payrollTotals.swappedCount }} buổi</td>
+                                <td class="py-3 text-end">—</td>
+                                <td class="py-3 text-end text-primary fs-6">{{ formatMoney(payrollTotals.doneMoney) }}</td>
+                                <td class="pe-4 py-3 text-end text-dark fs-6">{{ formatMoney(payrollTotals.allMoney) }}</td>
+                            </tr>
+                        </tfoot>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- =========================================================
+             TAB 3: CHỐT CÔNG & THU TIỀN (CHỐT TỪNG JOB)
+        ========================================================= -->
+        <section v-if="!isMobile && activeTab === 'payroll'">
+
+            <div class="surface-box p-3 mb-3">
+                <div class="d-flex flex-wrap align-items-center justify-content-between gap-3">
+                    <div class="d-flex align-items-center gap-2">
+                        <button class="btn btn-light border btn-sm rounded-3 px-2 py-1" @click="changeMonth(-1)">
+                            <i class="bi bi-chevron-left"></i>
+                        </button>
+                        <div class="fw-bold fs-5 text-dark px-2">Chốt công Tháng {{ monthLabel }}</div>
+                        <button class="btn btn-light border btn-sm rounded-3 px-2 py-1" @click="changeMonth(1)">
+                            <i class="bi bi-chevron-right"></i>
+                        </button>
+                    </div>
+                    <div class="d-flex flex-wrap align-items-center gap-2">
+                        <button class="btn btn-outline-secondary btn-sm rounded-3 fw-semibold" @click="openPaymentModal()">
+                            <i class="bi bi-cash-coin me-1"></i> Nhận tiền gói / khoản khác
+                        </button>
+                        <button class="btn btn-success btn-sm rounded-3 fw-bold px-3" @click="closeAllJobs">
+                            <i class="bi bi-check2-all me-1"></i> Chốt tất cả Job còn lại
+                        </button>
+                        <button v-if="payroll.isClosed" class="btn btn-outline-danger btn-sm rounded-3 fw-semibold" @click="reopenMonth">
+                            <i class="bi bi-unlock me-1"></i> Mở khóa cả tháng
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 3 CON SỐ CHÍNH -->
+            <div class="row g-3 mb-3">
+                <div class="col-12 col-md-4">
+                    <div class="stage-kpi stage-open">
+                        <div class="small fw-semibold"><i class="bi bi-hourglass-split me-1"></i>Chưa chốt ({{ openRows.filter(r => r.doneCount > 0).length }} Job)</div>
+                        <div class="fs-4 fw-extrabold">{{ formatMoney(payroll.totalOpenAmount) }}</div>
+                        <div class="small opacity-75">Tạm tính theo buổi đã dạy</div>
+                    </div>
+                </div>
+                <div class="col-12 col-md-4">
+                    <div class="stage-kpi stage-pending">
+                        <div class="small fw-semibold"><i class="bi bi-clock-history me-1"></i>Chờ thanh toán ({{ pendingRows.length }} Job)</div>
+                        <div class="fs-4 fw-extrabold">{{ formatMoney(payroll.totalPendingAmount) }}</div>
+                        <div class="small opacity-75">Số tiền còn phải nhận</div>
+                    </div>
+                </div>
+                <div class="col-12 col-md-4">
+                    <div class="stage-kpi stage-paid">
+                        <div class="small fw-semibold"><i class="bi bi-check-circle me-1"></i>Đã nhận trong tháng</div>
+                        <div class="fs-4 fw-extrabold">{{ formatMoney(payroll.totalReceived) }}</div>
+                        <div class="small opacity-75">{{ paidRows.length }} Job đã thanh toán xong · {{ payroll.payments.length }} lần nhận</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ============ MỤC 1: CHƯA CHỐT ============ -->
+            <div class="surface-box overflow-hidden mb-3">
+                <div class="stage-head">
+                    <div>
+                        <span class="stage-step">1</span>
+                        <span class="fw-extrabold">Chưa chốt công</span>
+                        <span class="text-muted small ms-1">— kiểm tra số buổi rồi bấm Chốt công</span>
+                    </div>
+                    <div class="form-check form-switch small mb-0">
+                        <input class="form-check-input" type="checkbox" id="payrollShowAll" v-model="payrollShowAll">
+                        <label class="form-check-label" for="payrollShowAll">Hiện cả Job chưa phát sinh</label>
+                    </div>
+                </div>
+                <div class="table-responsive">
+                    <table class="table align-middle mb-0 payroll-table">
+                        <thead class="table-light small text-uppercase text-muted">
+                            <tr>
+                                <th class="ps-4">Job</th>
+                                <th>Hình thức</th>
+                                <th class="text-center">Buổi đã dạy</th>
+                                <th class="text-end">Tạm tính</th>
+                                <th class="pe-4 text-end"></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr v-for="row in openRows" :key="'o' + row.jobCode">
+                                <td class="ps-4">
+                                    <div class="d-flex align-items-center gap-2 fw-bold">
+                                        <span class="job-dot" :style="{ backgroundColor: row.colorHex }"></span>{{ row.jobName }}
+                                    </div>
+                                    <div class="small text-muted">{{ formatMoney(row.defaultPrice) }} / buổi</div>
+                                </td>
+                                <td>
+                                    <span v-if="row.paymentType === 'PREPAID'" class="badge bg-primary bg-opacity-10 text-primary">Trả trước (gói)</span>
+                                    <span v-else class="badge bg-secondary bg-opacity-10 text-secondary">Trả sau</span>
+                                    <div v-if="row.paymentType === 'PREPAID' && row.packageSessions" class="small text-muted mt-1">
+                                        Gói: {{ row.usedSessions }}/{{ row.packageSessions }} buổi
+                                    </div>
+                                </td>
+                                <td class="text-center">
+                                    <span class="fw-bold fs-6">{{ row.doneCount }}</span>
+                                    <div v-if="row.plannedCount" class="small text-warning-emphasis">còn {{ row.plannedCount }} ca chưa tích</div>
+                                </td>
+                                <td class="text-end fw-bold">
+                                    {{ formatMoney(row.suggestedAmount) }}
+                                    <div v-if="row.paymentType === 'PREPAID'" class="small text-muted fw-normal">
+                                        {{ row.shortfall ? 'Phần dạy vượt gói' : 'Đã trả trước' }}
+                                    </div>
+                                </td>
+                                <td class="pe-4 text-end">
+                                    <button class="btn btn-sm btn-success rounded-3 fw-semibold" :disabled="row.doneCount === 0 && !row.suggestedAmount" @click="openCloseJobModal(row)">
+                                        <i class="bi bi-lock me-1"></i>Chốt công
+                                    </button>
+                                </td>
+                            </tr>
+                            <tr v-if="openRows.length === 0">
+                                <td colspan="5" class="text-center py-4 text-muted">Không còn Job nào chờ chốt trong tháng này.</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- ============ MỤC 2: CHỜ THANH TOÁN ============ -->
+            <div class="surface-box overflow-hidden mb-3 border-warning-subtle">
+                <div class="stage-head stage-head-pending">
+                    <div>
+                        <span class="stage-step">2</span>
+                        <span class="fw-extrabold">Chờ thanh toán</span>
+                        <span class="text-muted small ms-1">— nhận tiền xong bấm Xác nhận thanh toán (nhận đủ hoặc một phần)</span>
+                    </div>
+                </div>
+                <div class="table-responsive">
+                    <table class="table align-middle mb-0 payroll-table">
+                        <thead class="table-light small text-uppercase text-muted">
+                            <tr>
+                                <th class="ps-4">Job</th>
+                                <th class="text-center">Buổi chốt</th>
+                                <th class="text-end">Số tiền chốt</th>
+                                <th style="min-width: 220px">Đã nhận</th>
+                                <th class="text-end">Còn lại</th>
+                                <th class="pe-4 text-end"></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr v-for="row in pendingRows" :key="'p' + row.jobCode">
+                                <td class="ps-4">
+                                    <div class="d-flex align-items-center gap-2 fw-bold">
+                                        <span class="job-dot" :style="{ backgroundColor: row.colorHex }"></span>{{ row.jobName }}
+                                        <i class="bi bi-lock-fill text-muted small" title="Ca của Job này đang bị khóa"></i>
+                                    </div>
+                                    <div class="small text-muted">Chốt ngày {{ formatDateTime(row.closedAt) }}</div>
+                                    <div v-if="row.closingNote" class="small fst-italic text-muted">{{ row.closingNote }}</div>
+                                </td>
+                                <td class="text-center fw-bold">{{ row.closedDoneCount }}</td>
+                                <td class="text-end fw-bold">
+                                    {{ formatMoney(row.closedAmount) }}
+                                    <div v-if="row.closedAmount !== row.closedCalculatedAmount" class="small text-muted fw-normal">
+                                        (tính ra {{ formatMoney(row.closedCalculatedAmount) }})
+                                    </div>
+                                </td>
+                                <td>
+                                    <div class="d-flex justify-content-between small fw-semibold mb-1">
+                                        <span class="text-success">{{ formatMoney(row.paidAmount) }}</span>
+                                        <span class="text-muted">{{ payPercent(row) }}%</span>
+                                    </div>
+                                    <div class="progress" style="height: 8px">
+                                        <div class="progress-bar bg-success" :style="{ width: payPercent(row) + '%' }"></div>
+                                    </div>
+                                    <span v-if="row.stage === 'PARTIAL'" class="pay-status st-amber mt-1">Đã nhận một phần</span>
+                                    <span v-else class="pay-status st-red mt-1">Chưa nhận</span>
+                                </td>
+                                <td class="text-end fw-extrabold text-danger">{{ formatMoney(row.outstandingAmount) }}</td>
+                                <td class="pe-4 text-end text-nowrap">
+                                    <button class="btn btn-sm btn-primary rounded-3 fw-semibold me-1" @click="openPayModal(row)">
+                                        <i class="bi bi-cash-coin me-1"></i>Xác nhận thanh toán
+                                    </button>
+                                    <button class="btn btn-sm btn-light border rounded-3" title="Hủy chốt" @click="reopenJob(row)">
+                                        <i class="bi bi-arrow-counterclockwise"></i>
+                                    </button>
+                                </td>
+                            </tr>
+                            <tr v-if="pendingRows.length === 0">
+                                <td colspan="6" class="text-center py-4 text-muted">Không có Job nào đang chờ thanh toán.</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- ============ MỤC 3: ĐÃ THANH TOÁN ============ -->
+            <div class="surface-box overflow-hidden mb-3">
+                <div class="stage-head stage-head-paid">
+                    <div>
+                        <span class="stage-step">3</span>
+                        <span class="fw-extrabold">Đã thanh toán</span>
+                        <span class="text-muted small ms-1">— đã nhận đủ, dữ liệu được lưu lại</span>
+                    </div>
+                </div>
+                <div class="table-responsive">
+                    <table class="table align-middle mb-0 payroll-table">
+                        <thead class="table-light small text-uppercase text-muted">
+                            <tr>
+                                <th class="ps-4">Job</th>
+                                <th class="text-center">Buổi chốt</th>
+                                <th class="text-end">Số tiền chốt</th>
+                                <th class="text-end">Đã nhận</th>
+                                <th>Nhận đủ ngày</th>
+                                <th class="pe-4 text-end"></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr v-for="row in paidRows" :key="'d' + row.jobCode">
+                                <td class="ps-4">
+                                    <div class="d-flex align-items-center gap-2 fw-bold">
+                                        <span class="job-dot" :style="{ backgroundColor: row.colorHex }"></span>{{ row.jobName }}
+                                        <span class="pay-status st-green">Đã thanh toán</span>
+                                    </div>
+                                    <div v-if="row.closingNote" class="small fst-italic text-muted">{{ row.closingNote }}</div>
+                                </td>
+                                <td class="text-center fw-bold">{{ row.closedDoneCount }}</td>
+                                <td class="text-end">{{ formatMoney(row.closedAmount) }}</td>
+                                <td class="text-end fw-bold text-success">
+                                    {{ formatMoney(row.paidAmount) }}
+                                    <div v-if="row.paidAmount > row.closedAmount" class="small text-primary fw-normal">dư {{ formatMoney(row.paidAmount - row.closedAmount) }}</div>
+                                </td>
+                                <td>{{ formatDate(row.paidAt) }}</td>
+                                <td class="pe-4 text-end">
+                                    <button class="btn btn-sm btn-light border rounded-3" title="Hủy chốt" @click="reopenJob(row)">
+                                        <i class="bi bi-arrow-counterclockwise me-1"></i>Hủy chốt
+                                    </button>
+                                </td>
+                            </tr>
+                            <tr v-if="paidRows.length === 0">
+                                <td colspan="6" class="text-center py-4 text-muted">Chưa có Job nào thanh toán xong trong tháng này.</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- LỊCH SỬ NHẬN TIỀN -->
+            <div class="surface-box overflow-hidden">
+                <div class="p-3 border-bottom bg-light">
+                    <h2 class="h6 fw-extrabold mb-0 text-dark">
+                        <i class="bi bi-receipt text-success me-2"></i>Lịch sử nhận tiền (tính cho tháng {{ monthLabel }})
+                    </h2>
+                </div>
+                <div class="table-responsive">
+                    <table class="table align-middle mb-0">
+                        <thead class="table-light small text-uppercase text-muted">
+                            <tr>
+                                <th class="ps-4 py-2">Ngày nhận</th>
+                                <th class="py-2">Job</th>
+                                <th class="py-2 text-end">Số tiền</th>
+                                <th class="py-2">Hình thức</th>
+                                <th class="py-2">Ghi chú</th>
+                                <th class="pe-4 py-2 text-end"></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr v-for="p in payroll.payments" :key="p.id">
+                                <td class="ps-4">{{ formatDate(p.date) }}</td>
+                                <td>
+                                    <span class="d-inline-flex align-items-center gap-2 fw-semibold">
+                                        <span class="job-dot" :style="{ backgroundColor: jobMap[p.jobCode]?.colorHex }"></span>{{ getJobName(p.jobCode) }}
+                                    </span>
+                                    <span v-if="p.sessions" class="badge bg-primary bg-opacity-10 text-primary ms-1">Gói {{ p.sessions }} buổi</span>
+                                    <span v-else-if="p.closingId" class="badge bg-success bg-opacity-10 text-success ms-1">Thanh toán chốt công</span>
+                                </td>
+                                <td class="text-end fw-bold text-success">{{ formatMoney(p.amount) }}</td>
+                                <td>
+                                    <span class="small"><i class="bi me-1" :class="p.method === 'CASH' ? 'bi-cash' : 'bi-bank'"></i>{{ p.method === 'CASH' ? 'Tiền mặt' : 'Chuyển khoản' }}</span>
+                                </td>
+                                <td class="small text-muted">{{ p.note }}</td>
+                                <td class="pe-4 text-end text-nowrap">
+                                    <button class="btn btn-sm btn-light border rounded-3 me-1" title="Sửa" @click="openPaymentModal(null, p)"><i class="bi bi-pencil"></i></button>
+                                    <button class="btn btn-sm btn-light border rounded-3 text-danger" title="Xóa" @click="deletePayment(p)"><i class="bi bi-trash"></i></button>
+                                </td>
+                            </tr>
+                            <tr v-if="payroll.payments.length === 0">
+                                <td colspan="6" class="text-center py-4 text-muted">Chưa có khoản tiền nào cho tháng này.</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- #########################################################
+             GIAO DIỆN ĐIỆN THOẠI (màn hình < 768px)
+        ######################################################### -->
+        <template v-if="isMobile">
+
+            <!-- ================= THÁNG: CHẤM CÔNG THEO NGÀY ================= -->
+            <section v-if="activeTab === 'monthly'" class="m-view">
+                <div class="m-month-bar">
+                    <button class="m-icon-btn" @click="mobileChangeMonth(-1)"><i class="bi bi-chevron-left"></i></button>
+                    <div class="m-month-title">Tháng {{ monthLabel }}</div>
+                    <button class="m-icon-btn" @click="mobileChangeMonth(1)"><i class="bi bi-chevron-right"></i></button>
+                    <button class="m-today-btn" @click="mobileGoToday">Hôm nay</button>
+                </div>
+
+                <div class="m-seg">
+                    <button :class="{ active: mMonthMode === 'day' }" @click="mMonthMode = 'day'"><i class="bi bi-list-ul"></i> Theo ngày</button>
+                    <button :class="{ active: mMonthMode === 'grid' }" @click="mMonthMode = 'grid'"><i class="bi bi-calendar3"></i> Cả tháng</button>
+                </div>
+
+                <template v-if="mMonthMode === 'day'">
+                <div class="m-date-strip">
+                    <button
+                        v-for="d in monthDays"
+                        :key="'md' + d.dateStr"
+                        class="m-date"
+                        :class="{ active: d.dateStr === mobileDate, today: d.isToday, weekend: d.jsDay === 0 || d.jsDay === 6 }"
+                        @click="selectMobileDate(d.dateStr)"
+                    >
+                        <span class="m-dow">{{ shortDow(d.jsDay) }}</span>
+                        <span class="m-dnum">{{ d.dateStr.slice(8) }}</span>
+                        <span class="m-dot" :class="dayDotClass(d.dateStr)"></span>
+                    </button>
+                </div>
+
+                <div v-if="payroll.isClosed" class="m-banner m-banner-warn">
+                    <i class="bi bi-lock-fill"></i> Tháng {{ monthLabel }} đã khóa, không sửa được.
+                </div>
+
+                <div class="m-day-head">
+                    <div>
+                        <div class="m-day-title">{{ mobileDayInfo ? fullDow(mobileDayInfo.jsDay) : '' }}, {{ formatDate(mobileDate) }}</div>
+                        <div class="m-day-sub">
+                            {{ mobileDayCells.length }} ca
+                            <template v-if="mobileDayStats[mobileDate]"> · đã dạy {{ mobileDayStats[mobileDate].done }}/{{ mobileDayStats[mobileDate].total }}</template>
+                        </div>
+                    </div>
+                    <span v-if="mobileDate === todayStr" class="m-today-pill">Hôm nay</span>
+                </div>
+
+                <div
+                    v-for="c in mobileDayCells"
+                    :key="c.id"
+                    class="m-card"
+                    :class="'m-card-' + c.status.toLowerCase()"
+                    :style="getJobCardStyle(c.jobCode)"
+                >
+                    <div class="m-card-top">
+                        <div class="m-card-main">
+                            <div class="m-card-job">
+                                <i v-if="isCellLocked(c)" class="bi bi-lock-fill"></i>{{ getJobName(c.jobCode) }}
+                            </div>
+                            <div class="m-card-meta">
+                                <span><i class="bi bi-clock"></i>{{ c.displayText || '—' }}</span>
+                                <span v-if="c.venue"><i class="bi bi-geo-alt"></i>{{ c.venue }}</span>
+                            </div>
+                            <div v-if="c.note" class="m-card-note"><i class="bi bi-chat-left-text"></i>{{ c.note }}</div>
+                        </div>
+                        <span class="m-status" :class="cellStatusLabel(c).cls">{{ cellStatusLabel(c).text }}</span>
+                    </div>
+                    <div class="m-card-actions">
+                        <template v-if="c.status === 'PLANNED'">
+                            <button
+                                class="m-act m-act-done"
+                                :class="{ waiting: !doneCheck(c).ok }"
+                                @click="toggleMonthlyDone(c.date, c.session, c.slotIndex)"
+                            >
+                                <i class="bi" :class="doneCheck(c).ok ? 'bi-check-lg' : 'bi-clock'"></i>
+                                {{ doneCheck(c).ok ? 'Đã dạy' : 'Chưa tới giờ' }}
+                            </button>
+                            <button class="m-act m-act-off" @click="markOff(c.date, c.session, c.slotIndex)">
+                                <i class="bi bi-x-lg"></i> Nghỉ
+                            </button>
+                        </template>
+                        <button v-else-if="c.status === 'DONE'" class="m-act m-act-undo" @click="toggleMonthlyDone(c.date, c.session, c.slotIndex)">
+                            <i class="bi bi-arrow-counterclockwise"></i> Bỏ tích
+                        </button>
+                        <button v-else-if="c.status === 'OFF'" class="m-act m-act-undo" @click="undoOff(c.date, c.session, c.slotIndex)">
+                            <i class="bi bi-arrow-counterclockwise"></i> Hủy nghỉ
+                        </button>
+                        <button class="m-act m-act-more" @click="openMonthlyCellEditor(c.date, c.session, c.slotIndex)">
+                            <i class="bi bi-pencil"></i> Sửa
+                        </button>
+                    </div>
+                </div>
+
+                <div v-if="mobileDayCells.length === 0" class="m-empty">
+                    <i class="bi bi-calendar2-x"></i>
+                    <div>Ngày này không có ca nào</div>
+                </div>
+
+                <div class="m-btn-row">
+                    <button class="m-big-btn m-big-primary" @click="openMobileAdd('monthly')">
+                        <i class="bi bi-plus-lg"></i> Thêm ca ngày này
+                    </button>
+                    <button class="m-big-btn" @click="openSyncModal">
+                        <i class="bi bi-arrow-repeat"></i> Đồng bộ lịch tuần
+                    </button>
+                </div>
+
+                </template>
+                <template v-else>
+                    <!-- CẢ THÁNG: lịch dạng ô -->
+                    <div v-if="payroll.isClosed" class="m-banner m-banner-warn">
+                        <i class="bi bi-lock-fill"></i> Tháng {{ monthLabel }} đã khóa, không sửa được.
+                    </div>
+                    <div class="m-cal">
+                        <div class="m-cal-head">
+                            <span>T2</span><span>T3</span><span>T4</span><span>T5</span><span>T6</span><span class="we">T7</span><span class="we">CN</span>
+                        </div>
+                        <div v-for="(wk, wi) in calendarWeeks" :key="'cw' + wi" class="m-cal-row">
+                            <button
+                                v-for="(d, di) in wk"
+                                :key="'cd' + wi + '-' + di"
+                                class="m-cal-cell"
+                                :class="{ empty: !d, today: d && d.isToday, weekend: di >= 5 }"
+                                :disabled="!d"
+                                @click="d && openDayFromGrid(d.dateStr)"
+                            >
+                                <template v-if="d">
+                                    <span class="m-cal-num">{{ Number(d.dateStr.slice(8)) }}</span>
+                                    <span
+                                        v-for="c in (monthlyByDate[d.dateStr] || []).slice(0, 3)"
+                                        :key="c.id"
+                                        class="m-mini"
+                                        :class="miniClass(c)"
+                                        :style="{ '--job-color': jobMap[c.jobCode]?.colorHex || '#64748b' }"
+                                    >
+                                        <i v-if="c.status === 'DONE'" class="bi bi-check-lg"></i>{{ shortTime(c.displayText) || getJobName(c.jobCode).slice(0, 4) }}
+                                    </span>
+                                    <span v-if="(monthlyByDate[d.dateStr] || []).length > 3" class="m-more">+{{ monthlyByDate[d.dateStr].length - 3 }}</span>
+                                </template>
+                            </button>
+                        </div>
+                    </div>
+                    <div class="m-cal-legend">
+                        <span><i class="lgm lgm-done"></i>Đã dạy</span>
+                        <span><i class="lgm lgm-planned"></i>Chưa dạy</span>
+                        <span><i class="lgm lgm-overdue"></i>Quá ngày chưa tích</span>
+                        <span><i class="lgm lgm-off"></i>Nghỉ</span>
+                    </div>
+                    <div class="m-hint"><i class="bi bi-hand-index"></i> Bấm vào một ngày để xem chi tiết và chấm công</div>
+                    <button class="m-desktop-link" @click="setDesktopView(true)"><i class="bi bi-display"></i> Cần bảng đầy đủ như máy tính? Xem bản máy tính</button>
+                </template>
+
+                <div class="m-summary">
+                    <div class="m-summary-title">Tháng {{ monthLabel }}</div>
+                    <div class="m-summary-grid">
+                        <div><span>Đã dạy</span><strong class="text-success">{{ payrollTotals.doneCount }} buổi</strong></div>
+                        <div><span>Chưa dạy</span><strong>{{ payrollTotals.plannedCount }} buổi</strong></div>
+                        <div><span>Thực nhận</span><strong class="text-primary">{{ formatMoney(payrollTotals.doneMoney) }}</strong></div>
+                        <div><span>Dự kiến cả tháng</span><strong>{{ formatMoney(payrollTotals.allMoney) }}</strong></div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ================= TUẦN: LỊCH CỐ ĐỊNH ================= -->
+            <section v-if="activeTab === 'weekly'" class="m-view">
+                <div class="m-month-bar">
+                    <div class="m-month-title">Lịch cố định tuần</div>
+                </div>
+
+                <div class="m-seg">
+                    <button :class="{ active: mWeekMode === 'day' }" @click="mWeekMode = 'day'"><i class="bi bi-list-ul"></i> Theo thứ</button>
+                    <button :class="{ active: mWeekMode === 'grid' }" @click="mWeekMode = 'grid'"><i class="bi bi-table"></i> Cả tuần</button>
+                </div>
+
+                <template v-if="mWeekMode === 'day'">
+                <div class="m-weekday-strip">
+                    <button
+                        v-for="w in allWeekDays"
+                        :key="'mw' + w.index"
+                        class="m-weekday"
+                        :class="{ active: w.index === mobileWeekDay, weekend: w.index >= 7 }"
+                        @click="mobileWeekDay = w.index"
+                    >
+                        <span>{{ w.label }}</span>
+                        <small>{{ mobileWeekCounts[w.index] || 0 }} ca</small>
+                    </button>
+                </div>
+
+                <div class="m-free-box">
+                    <template v-if="getColumnFreeSummary(mobileWeekDay).empty">
+                        <span class="free-chip free-all"><i class="bi bi-check-circle-fill"></i>Trống cả ngày</span>
+                    </template>
+                    <template v-else>
+                        <div class="free-line">
+                            <i class="bi bi-brightness-high"></i>
+                            <span v-if="getColumnFreeSummary(mobileWeekDay).sang.length === 0" class="free-chip free-ok">Sáng trống</span>
+                            <span v-for="(t, ti) in getColumnFreeSummary(mobileWeekDay).sang" :key="'ms' + ti" class="free-chip free-busy">{{ t }}</span>
+                        </div>
+                        <div class="free-line">
+                            <i class="bi bi-moon-stars"></i>
+                            <span v-if="getColumnFreeSummary(mobileWeekDay).chieu.length === 0" class="free-chip free-ok">Chiều trống</span>
+                            <span v-for="(t, ti) in getColumnFreeSummary(mobileWeekDay).chieu" :key="'mc' + ti" class="free-chip free-busy">{{ t }}</span>
+                        </div>
+                    </template>
+                </div>
+
+                <div
+                    v-for="s in mobileWeekSlots"
+                    :key="s.id || (s.session + s.slotIndex)"
+                    class="m-card m-card-planned"
+                    :class="{ 'm-card-conflict': isWeeklyCellConflicted(s.dayOfWeekIndex, s.session, s.slotIndex) }"
+                    :style="getJobCardStyle(s.jobCode)"
+                >
+                    <div class="m-card-top">
+                        <div class="m-card-main">
+                            <div class="m-card-job">{{ getJobName(s.jobCode) }}</div>
+                            <div class="m-card-meta">
+                                <span><i class="bi bi-clock"></i>{{ s.displayText || '—' }}</span>
+                                <span v-if="s.venue"><i class="bi bi-geo-alt"></i>{{ s.venue }}</span>
+                            </div>
+                            <div v-if="s.note" class="m-card-note"><i class="bi bi-chat-left-text"></i>{{ s.note }}</div>
+                        </div>
+                        <span v-if="isWeeklyCellConflicted(s.dayOfWeekIndex, s.session, s.slotIndex)" class="m-status mst-overdue">Trùng giờ</span>
+                        <span v-else class="m-status mst-ready">{{ s.session === 'SANG' ? 'Sáng' : 'Chiều' }}</span>
+                    </div>
+                    <div class="m-card-actions">
+                        <button class="m-act m-act-more" @click="openWeeklyCellEditor(s.dayOfWeekIndex, s.session, s.slotIndex)">
+                            <i class="bi bi-pencil"></i> Sửa
+                        </button>
+                        <button class="m-act m-act-off" @click="deleteWeeklySlotMobile(s)">
+                            <i class="bi bi-trash"></i> Xóa
+                        </button>
+                    </div>
+                </div>
+
+                <div v-if="mobileWeekSlots.length === 0" class="m-empty">
+                    <i class="bi bi-calendar2-plus"></i>
+                    <div>Chưa có ca cố định nào</div>
+                </div>
+
+                <div class="m-btn-row">
+                    <button class="m-big-btn m-big-primary" @click="openMobileAdd('weekly')">
+                        <i class="bi bi-plus-lg"></i> Thêm ca cố định
+                    </button>
+                    <button class="m-big-btn" @click="openSyncModal">
+                        <i class="bi bi-arrow-repeat"></i> Đồng bộ sang tháng
+                    </button>
+                </div>
+
+                </template>
+                <template v-else>
+                    <!-- CẢ TUẦN: bảng thu gọn -->
+                    <div class="m-wgrid">
+                        <div class="m-wgrid-row m-wgrid-head">
+                            <span></span>
+                            <span v-for="w in allWeekDays" :key="'wh' + w.index" :class="{ we: w.index >= 7 }">{{ w.label }}</span>
+                        </div>
+                        <div v-for="session in ['SANG', 'CHIEU']" :key="'wr' + session" class="m-wgrid-row" :class="session === 'SANG' ? 'wg-sang' : 'wg-chieu'">
+                            <span class="m-wgrid-sess"><i class="bi" :class="session === 'SANG' ? 'bi-brightness-high-fill' : 'bi-moon-stars-fill'"></i></span>
+                            <button
+                                v-for="w in allWeekDays"
+                                :key="'wc' + session + w.index"
+                                class="m-wgrid-cell"
+                                :class="{ we: w.index >= 7 }"
+                                @click="openWeekdayFromGrid(w.index)"
+                            >
+                                <span
+                                    v-for="sl in weeklyCellsOf(w.index, session)"
+                                    :key="sl.id || (sl.session + sl.slotIndex)"
+                                    class="m-mini mini-planned"
+                                    :class="{ 'mini-conflict': isWeeklyCellConflicted(sl.dayOfWeekIndex, sl.session, sl.slotIndex) }"
+                                    :style="{ '--job-color': jobMap[sl.jobCode]?.colorHex || '#64748b' }"
+                                    :title="getJobName(sl.jobCode) + ' ' + sl.displayText"
+                                >{{ shortTime(sl.displayText) || getJobName(sl.jobCode).slice(0, 4) }}</span>
+                            </button>
+                        </div>
+                    </div>
+                    <div class="m-wgrid-jobs">
+                        <span v-for="j in jobs" :key="'wj' + j.code"><i :style="{ background: j.colorHex }"></i>{{ j.name }}</span>
+                    </div>
+                    <div class="m-hint"><i class="bi bi-hand-index"></i> Bấm vào một cột để xem chi tiết thứ đó</div>
+                    <button class="m-desktop-link" @click="setDesktopView(true)"><i class="bi bi-display"></i> Cần bảng đầy đủ như máy tính? Xem bản máy tính</button>
+                    <div class="m-btn-row">
+                        <button class="m-big-btn" @click="openSyncModal"><i class="bi bi-arrow-repeat"></i> Đồng bộ sang tháng</button>
+                    </div>
+                </template>
+
+                <!-- Check nhanh khi khách hỏi -->
+                <div class="m-summary">
+                    <div class="m-summary-title"><i class="bi bi-search-heart me-1"></i>Khách hỏi {{ allWeekDays.find(w => w.index === mobileWeekDay).label }} có rảnh không?</div>
+                    <input type="text" class="form-control mb-2" v-model="quickCheck.timeRange" placeholder="Khung giờ, VD: 17h-18h30">
+                    <div v-if="quickCheckResult.valid" class="mb-2">
+                        <span v-if="!quickCheckResult.conflict" class="m-status mst-done w-100 d-block text-center py-2">
+                            <i class="bi bi-check-circle-fill me-1"></i>Rảnh! ({{ quickCheckResult.sessionLabel }})
+                        </span>
+                        <span v-else class="m-status mst-overdue w-100 d-block text-center py-2">
+                            <i class="bi bi-exclamation-triangle-fill me-1"></i>Trùng {{ quickCheckResult.conflict.jobName }} ({{ quickCheckResult.conflict.timeText }})
+                        </span>
+                    </div>
+                    <div class="d-flex gap-2">
+                        <select class="form-select" v-model="quickCheck.jobCode">
+                            <option v-for="j in jobs" :key="j.code" :value="j.code">{{ j.name }}</option>
+                        </select>
+                        <button class="btn btn-success fw-bold text-nowrap" :disabled="!quickCheckResult.valid" @click="bookQuickCheckSlot">Chốt</button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ================= CHỐT CÔNG & THU TIỀN ================= -->
+            <section v-if="activeTab === 'payroll'" class="m-view">
+                <div class="m-month-bar">
+                    <button class="m-icon-btn" @click="mobileChangeMonth(-1)"><i class="bi bi-chevron-left"></i></button>
+                    <div class="m-month-title">Chốt công {{ monthLabel }}</div>
+                    <button class="m-icon-btn" @click="mobileChangeMonth(1)"><i class="bi bi-chevron-right"></i></button>
+                </div>
+
+                <div class="m-kpis">
+                    <div class="stage-kpi stage-open"><small>Chưa chốt</small><strong>{{ formatMoney(payroll.totalOpenAmount) }}</strong></div>
+                    <div class="stage-kpi stage-pending"><small>Chờ thanh toán</small><strong>{{ formatMoney(payroll.totalPendingAmount) }}</strong></div>
+                    <div class="stage-kpi stage-paid"><small>Đã nhận</small><strong>{{ formatMoney(payroll.totalReceived) }}</strong></div>
+                </div>
+
+                <div class="m-group-title"><span class="stage-step">1</span>Chưa chốt công</div>
+                <div v-for="row in openRows" :key="'mo' + row.jobCode" class="m-pay-card" :style="{ '--job-color': row.colorHex }">
+                    <div class="m-pay-top">
+                        <div>
+                            <div class="m-card-job">{{ row.jobName }}</div>
+                            <div class="m-card-meta">
+                                <span>{{ row.doneCount }} buổi đã dạy</span>
+                                <span v-if="row.plannedCount" class="text-warning-emphasis">còn {{ row.plannedCount }} chưa tích</span>
+                            </div>
+                        </div>
+                        <strong>{{ formatMoney(row.suggestedAmount) }}</strong>
+                    </div>
+                    <button class="m-big-btn m-big-success" :disabled="row.doneCount === 0 && !row.suggestedAmount" @click="openCloseJobModal(row)">
+                        <i class="bi bi-lock"></i> Chốt công
+                    </button>
+                </div>
+                <div v-if="openRows.length === 0" class="m-empty-sm">Không còn Job nào chờ chốt.</div>
+
+                <div class="m-group-title"><span class="stage-step">2</span>Chờ thanh toán</div>
+                <div v-for="row in pendingRows" :key="'mp' + row.jobCode" class="m-pay-card" :style="{ '--job-color': row.colorHex }">
+                    <div class="m-pay-top">
+                        <div>
+                            <div class="m-card-job"><i class="bi bi-lock-fill"></i>{{ row.jobName }}</div>
+                            <div class="m-card-meta"><span>{{ row.closedDoneCount }} buổi · chốt {{ formatMoney(row.closedAmount) }}</span></div>
+                        </div>
+                        <strong class="text-danger">{{ formatMoney(row.outstandingAmount) }}</strong>
+                    </div>
+                    <div class="progress mb-1" style="height: 8px">
+                        <div class="progress-bar bg-success" :style="{ width: payPercent(row) + '%' }"></div>
+                    </div>
+                    <div class="small text-muted mb-2">Đã nhận {{ formatMoney(row.paidAmount) }} ({{ payPercent(row) }}%)</div>
+                    <div class="d-flex gap-2">
+                        <button class="m-big-btn m-big-primary flex-fill" @click="openPayModal(row)"><i class="bi bi-cash-coin"></i> Xác nhận thanh toán</button>
+                        <button class="m-icon-btn" title="Hủy chốt" @click="reopenJob(row)"><i class="bi bi-arrow-counterclockwise"></i></button>
+                    </div>
+                </div>
+                <div v-if="pendingRows.length === 0" class="m-empty-sm">Không có Job nào chờ thanh toán.</div>
+
+                <div class="m-group-title"><span class="stage-step">3</span>Đã thanh toán</div>
+                <div v-for="row in paidRows" :key="'md' + row.jobCode" class="m-pay-card m-pay-done" :style="{ '--job-color': row.colorHex }">
+                    <div class="m-pay-top">
+                        <div>
+                            <div class="m-card-job">{{ row.jobName }}</div>
+                            <div class="m-card-meta"><span>Nhận đủ ngày {{ formatDate(row.paidAt) }}</span></div>
+                        </div>
+                        <strong class="text-success">{{ formatMoney(row.paidAmount) }}</strong>
+                    </div>
+                </div>
+                <div v-if="paidRows.length === 0" class="m-empty-sm">Chưa có Job nào thanh toán xong.</div>
+
+                <button class="m-big-btn w-100 mt-3" @click="openPaymentModal()"><i class="bi bi-cash-coin"></i> Nhận tiền gói / khoản khác</button>
+
+                <div class="m-group-title mt-4"><i class="bi bi-receipt me-1"></i>Lịch sử nhận tiền</div>
+                <div v-for="p in payroll.payments" :key="'mh' + p.id" class="m-history" @click="openPaymentModal(null, p)">
+                    <div>
+                        <div class="fw-semibold">{{ getJobName(p.jobCode) }}</div>
+                        <div class="small text-muted">{{ formatDate(p.date) }} · {{ p.method === 'CASH' ? 'Tiền mặt' : 'Chuyển khoản' }}<template v-if="p.note"> · {{ p.note }}</template></div>
+                    </div>
+                    <strong class="text-success">{{ formatMoney(p.amount) }}</strong>
+                </div>
+                <div v-if="payroll.payments.length === 0" class="m-empty-sm">Chưa có khoản tiền nào.</div>
+            </section>
+        </template>
+
+    </main>
+
+    <!-- Trên điện thoại đang xem bản máy tính: nút quay lại -->
+    <button v-if="forceDesktop && isSmallScreen" class="back-mobile-btn" @click="setDesktopView(false)">
+        <i class="bi bi-phone"></i> Về bản điện thoại
+    </button>
+
+    <!-- THANH TAB DƯỚI ĐÁY (điện thoại) -->
+    <nav v-if="isMobile" class="m-bottom-nav">
+        <button :class="{ active: activeTab === 'weekly' }" @click="activeTab = 'weekly'">
+            <i class="bi bi-grid-3x3-gap"></i><span>Lịch tuần</span>
+        </button>
+        <button :class="{ active: activeTab === 'monthly' }" @click="activeTab = 'monthly'">
+            <i class="bi bi-calendar-check"></i><span>Chấm công</span>
+        </button>
+        <button :class="{ active: activeTab === 'payroll' }" @click="activeTab = 'payroll'">
+            <i class="bi bi-wallet2"></i><span>Thu tiền</span>
+        </button>
+    </nav>
+
+    <!-- HỘP THÊM CA NHANH (điện thoại) -->
+    <div v-if="mAdd.show" class="modal d-block app-modal" tabindex="-1" @click.self="mAdd.show = false">
+        <div class="modal-dialog modal-dialog-centered modal-sm">
+            <div class="modal-content border-0 rounded-4 shadow-lg">
+                <div class="modal-header border-bottom px-3 py-2">
+                    <h6 class="modal-title fw-bold">
+                        <i class="bi bi-plus-circle text-primary me-1"></i>
+                        {{ mAdd.mode === 'weekly'
+                            ? 'Thêm ca cố định ' + allWeekDays.find(w => w.index === mobileWeekDay).label
+                            : 'Thêm ca ngày ' + formatDate(mobileDate) }}
+                    </h6>
+                    <button type="button" class="btn-close" @click="mAdd.show = false"></button>
+                </div>
+                <div class="modal-body p-3">
+                    <label class="form-label small fw-semibold mb-1">Job</label>
+                    <div class="m-job-pick mb-3">
+                        <button
+                            v-for="j in jobs"
+                            :key="'mj' + j.code"
+                            type="button"
+                            class="m-job-chip"
+                            :class="{ active: mAdd.jobCode === j.code }"
+                            :style="{ '--job-color': j.colorHex }"
+                            @click="mAdd.jobCode = j.code; onMobileAddJobChange()"
+                        >{{ j.name }}</button>
+                    </div>
+                    <label class="form-label small fw-semibold mb-1">Khung giờ</label>
+                    <input type="text" class="form-control mb-2" v-model="mAdd.timeText" placeholder="VD: 17h-18h30">
+                    <label class="form-label small fw-semibold mb-1">Sân / Bể (tùy chọn)</label>
+                    <input type="text" class="form-control mb-2" v-model="mAdd.venue" placeholder="VD: Sân Thành Công">
+                    <label class="form-label small fw-semibold mb-1">Ghi chú (tùy chọn)</label>
+                    <input type="text" class="form-control mb-3" v-model="mAdd.note">
+                    <button class="m-big-btn m-big-primary w-100" @click="saveMobileAdd"><i class="bi bi-check-lg"></i> Thêm ca</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+
+    <!-- =========================================================
+         MODAL 1: SỬA Ô LỊCH TUẦN
+    ========================================================= -->
+    <div v-if="weeklyEditor.show" class="modal d-block app-modal" tabindex="-1" @click.self="weeklyEditor.show = false">
+        <div class="modal-dialog modal-dialog-centered modal-sm">
+            <div class="modal-content border-0 rounded-4 shadow-lg">
+                <div class="modal-header border-bottom px-3 py-2">
+                    <h6 class="modal-title fw-bold">
+                        Sửa ô lịch ({{ weeklyEditor.dayLabel }} - {{ weeklyEditor.session === 'SANG' ? 'Sáng' : 'Chiều' }})
+                    </h6>
+                    <button type="button" class="btn-close" @click="weeklyEditor.show = false"></button>
+                </div>
+                <div class="modal-body p-3">
+                    <div class="mb-2">
+                        <label class="form-label small fw-semibold mb-1">Job</label>
+                        <select class="form-select form-select-sm rounded-3" v-model="weeklyEditor.jobCode">
+                            <option v-for="j in jobs" :key="j.code" :value="j.code">{{ j.name }}</option>
+                        </select>
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label small fw-semibold mb-1">Khung giờ dạy</label>
+                        <input type="text" class="form-control form-control-sm rounded-3 fw-bold" v-model="weeklyEditor.timeText" placeholder="VD: 7h-8h30 hoặc 16h30-18h">
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold mb-1">Sân / Bể bơi (tùy chọn)</label>
+                        <input type="text" class="form-control form-control-sm rounded-3" v-model="weeklyEditor.venue" placeholder="VD: Sân Thành Công, Bể Đại Từ">
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold mb-1">Ghi chú (tùy chọn)</label>
+                        <input type="text" class="form-control form-control-sm rounded-3" v-model="weeklyEditor.note" placeholder="VD: Bé An, đón ở cổng số 2">
+                    </div>
+                    <div class="d-flex justify-content-between gap-2">
+                        <button type="button" class="btn btn-sm btn-outline-danger rounded-3" @click="deleteWeeklyFromModal">
+                            <i class="bi bi-trash"></i> Xóa ô
+                        </button>
+                        <button type="button" class="btn btn-sm btn-primary rounded-3 px-3 fw-bold" @click="saveWeeklyCellEditor">
+                            Lưu thay đổi
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- =========================================================
+         MODAL 2: SỬA Ô LỊCH THÁNG
+    ========================================================= -->
+    <div v-if="monthlyEditor.show" class="modal d-block app-modal" tabindex="-1" @click.self="monthlyEditor.show = false">
+        <div class="modal-dialog modal-dialog-centered modal-sm">
+            <div class="modal-content border-0 rounded-4 shadow-lg">
+                <div class="modal-header border-bottom px-3 py-2">
+                    <h6 class="modal-title fw-bold">Chi tiết ca ngày {{ monthlyEditor.displayDate }}</h6>
+                    <button type="button" class="btn-close" @click="monthlyEditor.show = false"></button>
+                </div>
+                <div class="modal-body p-3">
+                    <div class="mb-2">
+                        <label class="form-label small fw-semibold mb-1">Job</label>
+                        <select class="form-select form-select-sm rounded-3" v-model="monthlyEditor.jobCode" @change="onMonthlyEditorJobChange">
+                            <option v-for="j in jobs" :key="j.code" :value="j.code">{{ j.name }}</option>
+                        </select>
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label small fw-semibold mb-1">Hiển thị trên ô (Giờ / Ghi chú)</label>
+                        <input type="text" class="form-control form-control-sm rounded-3 fw-bold" v-model="monthlyEditor.label" placeholder="VD: 6h30-8h00 hoặc FYFA">
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label small fw-semibold mb-1">Sân / Bể bơi (tùy chọn)</label>
+                        <input type="text" class="form-control form-control-sm rounded-3" v-model="monthlyEditor.venue" placeholder="VD: Sân Thành Công">
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label small fw-semibold mb-1">Ghi chú (tùy chọn)</label>
+                        <input type="text" class="form-control form-control-sm rounded-3" v-model="monthlyEditor.note" placeholder="VD: Dạy bù, khách hủy...">
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label small fw-semibold mb-1">Đơn giá buổi này (VNĐ)</label>
+                        <input type="number" min="0" step="10000" class="form-control form-control-sm rounded-3" v-model.number="monthlyEditor.price">
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold mb-1">Trạng thái chấm công</label>
+                        <select class="form-select form-select-sm rounded-3" v-model="monthlyEditor.status">
+                            <option value="DONE" :disabled="!doneCheck({ date: monthlyEditor.date, displayText: monthlyEditor.label, status: getMonthlyCell(monthlyEditor.date, monthlyEditor.session, monthlyEditor.slotIdx)?.status }).ok">
+                                ✓ Đã dạy (Tính tiền){{ doneCheck({ date: monthlyEditor.date, displayText: monthlyEditor.label, status: getMonthlyCell(monthlyEditor.date, monthlyEditor.session, monthlyEditor.slotIdx)?.status }).ok ? '' : ' — chưa tới giờ' }}
+                            </option>
+                            <option value="PLANNED">○ Dự kiến (Chưa dạy)</option>
+                            <option value="OFF">✕ Nghỉ (học viên / phụ huynh báo nghỉ, không tính tiền)</option>
+                            <option value="SWAPPED">⇄ Đổi cho thầy khác dạy (Không tính tiền)</option>
+                        </select>
+                    </div>
+                    <div v-if="monthlyEditor.status === 'SWAPPED'" class="mb-3 swap-box">
+                        <label class="form-label small fw-semibold mb-1">
+                            <i class="bi bi-arrow-left-right me-1"></i>Thầy / cô dạy thay
+                        </label>
+                        <input
+                            type="text"
+                            class="form-control form-control-sm rounded-3 fw-semibold"
+                            v-model="monthlyEditor.substituteName"
+                            placeholder="VD: Thầy Hùng"
+                        >
+                        <div class="form-text">Ca vẫn hiện trên lịch nhưng không tính vào lương của bạn. Ghi lý do ở ô Ghi chú nếu cần.</div>
+                    </div>
+                    <div class="d-flex justify-content-between gap-2">
+                        <button type="button" class="btn btn-sm btn-outline-danger rounded-3" title="Xóa hẳn ô này" @click="deleteMonthlyFromModal">
+                            <i class="bi bi-trash"></i>
+                        </button>
+                        <button
+                            v-if="getMonthlyCell(monthlyEditor.date, monthlyEditor.session, monthlyEditor.slotIdx)?.status !== 'OFF'"
+                            type="button"
+                            class="btn btn-sm btn-outline-secondary rounded-3 fw-semibold"
+                            @click="monthlyEditor.status = 'OFF'; saveMonthlyCellEditor()"
+                        >
+                            <i class="bi bi-slash-circle me-1"></i>Báo nghỉ
+                        </button>
+                        <button type="button" class="btn btn-sm btn-primary rounded-3 px-3 fw-bold ms-auto" @click="saveMonthlyCellEditor">
+                            Lưu ô lịch
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- =========================================================
+         MODAL 3: THÊM / SỬA JOB
+    ========================================================= -->
+    <div v-if="jobEditor.show" class="modal d-block app-modal" tabindex="-1" @click.self="jobEditor.show = false">
+        <div class="modal-dialog modal-dialog-centered modal-sm">
+            <div class="modal-content border-0 rounded-4 shadow-lg">
+                <div class="modal-header border-bottom px-3 py-2">
+                    <h6 class="modal-title fw-bold">{{ jobEditor.id ? 'Sửa thông tin Job' : 'Thêm Job mới' }}</h6>
+                    <button type="button" class="btn-close" @click="jobEditor.show = false"></button>
+                </div>
+                <div class="modal-body p-3">
+                    <div class="mb-2">
+                        <label class="form-label small fw-semibold mb-1">Tên Job (hiển thị trên thẻ)</label>
+                        <input type="text" class="form-control form-control-sm rounded-3 fw-bold" v-model="jobEditor.name" placeholder="VD: FB, FYFA, Dạy 1-1...">
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label small fw-semibold mb-1">Giờ dạy mặc định</label>
+                        <input type="text" class="form-control form-control-sm rounded-3" v-model="jobEditor.defaultTime" placeholder="VD: 16h30-18h">
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label small fw-semibold mb-1">Sân / Bể mặc định (tùy chọn)</label>
+                        <input type="text" class="form-control form-control-sm rounded-3" v-model="jobEditor.defaultVenue" placeholder="VD: Sân Thành Công">
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label small fw-semibold mb-1">Đơn giá / buổi (VNĐ)</label>
+                        <input type="number" min="0" step="10000" class="form-control form-control-sm rounded-3" v-model.number="jobEditor.defaultRate">
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label small fw-semibold mb-1">Hình thức nhận tiền</label>
+                        <div class="btn-group w-100" role="group">
+                            <input type="radio" class="btn-check" id="ptPost" value="POSTPAID" v-model="jobEditor.paymentType">
+                            <label class="btn btn-sm btn-outline-secondary" for="ptPost">Trả sau</label>
+                            <input type="radio" class="btn-check" id="ptPre" value="PREPAID" v-model="jobEditor.paymentType">
+                            <label class="btn btn-sm btn-outline-primary" for="ptPre">Trả trước (gói)</label>
+                        </div>
+                        <div class="form-text">
+                            {{ jobEditor.paymentType === 'PREPAID'
+                                ? 'Nhận tiền trước cho gói N buổi, các buổi đã dạy tự trừ dần vào gói.'
+                                : 'Dạy xong mới nhận tiền, tính theo số buổi đã tích × đơn giá.' }}
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold mb-1">Màu thẻ</label>
+                        <div class="d-flex flex-wrap gap-2">
+                            <div
+                                v-for="sw in presetColors"
+                                :key="sw.bg"
+                                class="swatch-dot"
+                                :class="{ selected: jobEditor.color.toLowerCase() === sw.bg.toLowerCase() }"
+                                :style="{ backgroundColor: sw.bg }"
+                                @click="jobEditor.color = sw.bg; jobEditor.textColor = sw.text"
+                            ></div>
+                        </div>
+                    </div>
+                    <div class="d-flex justify-content-between gap-2">
+                        <button
+                            v-if="jobEditor.id"
+                            type="button"
+                            class="btn btn-sm btn-outline-danger rounded-3"
+                            @click="deleteJobItem"
+                        >
+                            Xóa Job
+                        </button>
+                        <button type="button" class="btn btn-sm btn-primary rounded-3 px-3 fw-bold ms-auto" @click="saveJobItem">
+                            Lưu Job
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- =========================================================
+         MODAL 4: ĐỔ LỊCH TUẦN SANG THÁNG
+    ========================================================= -->
+    <div v-if="syncModal.show" class="modal d-block app-modal" tabindex="-1" @click.self="syncModal.show = false">
+        <div class="modal-dialog modal-dialog-centered" style="max-width: 440px">
+            <div class="modal-content border-0 rounded-4 shadow-lg">
+                <div class="modal-body p-4">
+                    <div class="sync-icon"><i class="bi bi-arrow-repeat"></i></div>
+                    <h5 class="fw-bold text-center mb-1">Đồng bộ Lịch Tháng {{ monthLabel }}</h5>
+                    <p class="text-center text-muted small mb-3">theo Lịch Cố Định Tuần</p>
+
+                    <div class="sync-box sync-box-change">
+                        <div class="fw-semibold mb-1"><i class="bi bi-arrow-left-right me-1"></i>Ca chưa dạy sẽ khớp y hệt lịch tuần</div>
+                        <div class="small">Thêm ca mới · đổi giờ / sân / Job · bỏ ca không còn trong lịch tuần</div>
+                    </div>
+                    <div class="sync-box sync-box-keep">
+                        <div class="fw-semibold mb-1"><i class="bi bi-shield-check me-1"></i>Giữ nguyên, không bị đụng tới</div>
+                        <div class="small">Ca đã dạy · ca OFF · ca đổi cho thầy khác · Job đã chốt công</div>
+                    </div>
+
+                    <div class="d-flex gap-2 mt-4">
+                        <button type="button" class="btn btn-light border rounded-3 flex-fill" @click="syncModal.show = false">Hủy</button>
+                        <button type="button" class="btn btn-primary rounded-3 fw-bold flex-fill" @click="executeSyncToMonthly">
+                            <i class="bi bi-arrow-repeat me-1"></i>Đồng bộ
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- =========================================================
+         MODAL 5: NHÂN BẢN TUẦN
+    ========================================================= -->
+    <div v-if="dupModal.show" class="modal d-block app-modal" tabindex="-1" @click.self="dupModal.show = false">
+        <div class="modal-dialog modal-dialog-centered modal-sm">
+            <div class="modal-content border-0 rounded-4 shadow-lg">
+                <div class="modal-header border-bottom px-3 py-2">
+                    <h6 class="modal-title fw-bold">Nhân bản lịch tuần (Tháng {{ monthLabel }})</h6>
+                    <button type="button" class="btn-close" @click="dupModal.show = false"></button>
+                </div>
+                <div class="modal-body p-3">
+                    <div class="mb-2">
+                        <label class="form-label small fw-semibold mb-1">Copy từ tuần</label>
+                        <select class="form-select form-select-sm rounded-3" v-model.number="dupModal.sourceWeek">
+                            <option v-for="wk in monthWeeks" :key="'S' + wk.weekNum" :value="wk.weekNum">Tuần {{ wk.weekNum }}</option>
+                        </select>
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label small fw-semibold mb-1">Dán sang</label>
+                        <select class="form-select form-select-sm rounded-3" v-model.number="dupModal.targetWeek">
+                            <template v-for="wk in monthWeeks" :key="'T' + wk.weekNum">
+                                <option v-if="wk.weekNum !== dupModal.sourceWeek" :value="wk.weekNum">Tuần {{ wk.weekNum }}</option>
+                            </template>
+                            <option :value="0">Tất cả các tuần còn lại</option>
+                        </select>
+                    </div>
+                    <p class="small text-muted mb-3">Các ca đang có ở tuần đích sẽ bị thay thế.</p>
+                    <div class="d-flex justify-content-end gap-2">
+                        <button type="button" class="btn btn-sm btn-light border rounded-3" @click="dupModal.show = false">Hủy</button>
+                        <button type="button" class="btn btn-sm btn-primary rounded-3 px-3 fw-bold" @click="executeDuplicateWeek">Nhân bản</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- =========================================================
+         MODAL: GHI NHẬN TIỀN
+    ========================================================= -->
+    <div v-if="paymentEditor.show" class="modal d-block app-modal" tabindex="-1" @click.self="paymentEditor.show = false">
+        <div class="modal-dialog modal-dialog-centered modal-sm">
+            <div class="modal-content border-0 rounded-4 shadow-lg">
+                <div class="modal-header border-bottom px-3 py-2">
+                    <h6 class="modal-title fw-bold">
+                        <i class="bi bi-cash-coin text-success me-1"></i>
+                        {{ paymentEditor.id ? 'Sửa khoản tiền' : 'Ghi nhận tiền' }} · Tháng {{ monthLabel }}
+                    </h6>
+                    <button type="button" class="btn-close" @click="paymentEditor.show = false"></button>
+                </div>
+                <div class="modal-body p-3">
+                    <div class="mb-2">
+                        <label class="form-label small fw-semibold mb-1">Job</label>
+                        <select class="form-select form-select-sm rounded-3" v-model="paymentEditor.jobCode" @change="onPaymentJobChange">
+                            <option v-for="j in jobs" :key="j.code" :value="j.code">
+                                {{ j.name }} ({{ j.paymentType === 'PREPAID' ? 'trả trước' : 'trả sau' }})
+                            </option>
+                        </select>
+                    </div>
+                    <div v-if="paymentEditorJob && paymentEditorJob.paymentType === 'PREPAID'" class="mb-2">
+                        <label class="form-label small fw-semibold mb-1">Số buổi của gói</label>
+                        <input type="number" min="0" step="1" class="form-control form-control-sm rounded-3" v-model.number="paymentEditor.sessions" @input="onPaymentSessionsChange">
+                        <div class="form-text">Để 0 nếu đây là tiền thu thêm, không phải gói mới.</div>
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label small fw-semibold mb-1">Số tiền nhận (VNĐ)</label>
+                        <input type="number" min="0" step="10000" class="form-control form-control-sm rounded-3 fw-bold" v-model.number="paymentEditor.amount">
+                        <div class="form-text">= {{ formatMoney(paymentEditor.amount) }}</div>
+                    </div>
+                    <div class="row g-2 mb-2">
+                        <div class="col-6">
+                            <label class="form-label small fw-semibold mb-1">Ngày nhận</label>
+                            <input type="date" class="form-control form-control-sm rounded-3" v-model="paymentEditor.date">
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small fw-semibold mb-1">Hình thức</label>
+                            <select class="form-select form-select-sm rounded-3" v-model="paymentEditor.method">
+                                <option value="TRANSFER">Chuyển khoản</option>
+                                <option value="CASH">Tiền mặt</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold mb-1">Ghi chú (tùy chọn)</label>
+                        <input type="text" class="form-control form-control-sm rounded-3" v-model="paymentEditor.note" placeholder="VD: Phụ huynh bé An CK">
+                    </div>
+                    <div class="d-flex justify-content-between gap-2">
+                        <button
+                            v-if="paymentEditor.id"
+                            type="button"
+                            class="btn btn-sm btn-outline-danger rounded-3"
+                            @click="deletePayment(payroll.payments.find(p => p.id === paymentEditor.id))"
+                        >
+                            <i class="bi bi-trash"></i> Xóa
+                        </button>
+                        <button type="button" class="btn btn-sm btn-success rounded-3 px-3 fw-bold ms-auto" @click="savePayment">
+                            Lưu khoản tiền
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- =========================================================
+         MODAL: CHỐT CÔNG 1 JOB
+    ========================================================= -->
+    <div v-if="closeEditor.show" class="modal d-block app-modal" tabindex="-1" @click.self="closeEditor.show = false">
+        <div class="modal-dialog modal-dialog-centered modal-sm">
+            <div class="modal-content border-0 rounded-4 shadow-lg">
+                <div class="modal-header border-bottom px-3 py-2">
+                    <h6 class="modal-title fw-bold"><i class="bi bi-lock text-success me-1"></i>Chốt công {{ closeEditor.row.jobName }}</h6>
+                    <button type="button" class="btn-close" @click="closeEditor.show = false"></button>
+                </div>
+                <div class="modal-body p-3">
+                    <div class="close-summary mb-3">
+                        <div><span>Tháng</span><strong>{{ monthLabel }}</strong></div>
+                        <div><span>Buổi đã dạy</span><strong>{{ closeEditor.row.doneCount }} buổi</strong></div>
+                        <div><span>Đơn giá</span><strong>{{ formatMoney(closeEditor.row.defaultPrice) }}</strong></div>
+                        <div><span>Tạm tính</span><strong>{{ formatMoney(closeEditor.row.suggestedAmount) }}</strong></div>
+                    </div>
+                    <div v-if="closeEditor.row.plannedCount" class="alert alert-warning small py-2 px-2">
+                        <i class="bi bi-exclamation-triangle me-1"></i>Còn {{ closeEditor.row.plannedCount }} ca chưa tích "Đã dạy" — các ca này sẽ không được tính.
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label small fw-semibold mb-1">Số tiền chốt (VNĐ)</label>
+                        <input type="number" min="0" step="10000" class="form-control form-control-sm rounded-3 fw-bold" v-model.number="closeEditor.amount">
+                        <div class="form-text">= {{ formatMoney(closeEditor.amount) }} · sửa được nếu có thưởng / trừ</div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold mb-1">Ghi chú (tùy chọn)</label>
+                        <input type="text" class="form-control form-control-sm rounded-3" v-model="closeEditor.note" placeholder="VD: Thưởng thêm 100k">
+                    </div>
+                    <p class="small text-muted mb-3">Sau khi chốt, các ca của {{ closeEditor.row.jobName }} trong tháng sẽ bị khóa và Job chuyển sang <strong>Chờ thanh toán</strong>.</p>
+                    <div class="d-flex justify-content-end gap-2">
+                        <button type="button" class="btn btn-sm btn-light border rounded-3" @click="closeEditor.show = false">Hủy</button>
+                        <button type="button" class="btn btn-sm btn-success rounded-3 px-3 fw-bold" @click="saveCloseJob">Chốt công</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- =========================================================
+         MODAL: XÁC NHẬN THANH TOÁN
+    ========================================================= -->
+    <div v-if="payEditor.show" class="modal d-block app-modal" tabindex="-1" @click.self="payEditor.show = false">
+        <div class="modal-dialog modal-dialog-centered modal-sm">
+            <div class="modal-content border-0 rounded-4 shadow-lg">
+                <div class="modal-header border-bottom px-3 py-2">
+                    <h6 class="modal-title fw-bold"><i class="bi bi-cash-coin text-primary me-1"></i>Xác nhận thanh toán · {{ payEditor.row.jobName }}</h6>
+                    <button type="button" class="btn-close" @click="payEditor.show = false"></button>
+                </div>
+                <div class="modal-body p-3">
+                    <div class="close-summary mb-3">
+                        <div><span>Số tiền chốt</span><strong>{{ formatMoney(payEditor.row.closedAmount) }}</strong></div>
+                        <div><span>Đã nhận</span><strong class="text-success">{{ formatMoney(payEditor.row.paidAmount) }}</strong></div>
+                        <div><span>Còn lại</span><strong class="text-danger">{{ formatMoney(payEditor.row.outstandingAmount) }}</strong></div>
+                    </div>
+                    <label class="form-label small fw-semibold mb-1">Lần này nhận</label>
+                    <div class="d-flex flex-wrap gap-1 mb-2">
+                        <button type="button" class="btn btn-sm btn-outline-success rounded-3" @click="setPayPortion(1)">Nhận đủ</button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary rounded-3" @click="setPayPortion(0.5)">1/2</button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary rounded-3" @click="setPayPortion(1/3)">1/3</button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary rounded-3" @click="setPayPortion(0.25)">1/4</button>
+                    </div>
+                    <input type="number" min="0" step="10000" class="form-control form-control-sm rounded-3 fw-bold mb-1" v-model.number="payEditor.amount" placeholder="Hoặc tự nhập số tiền">
+                    <div class="form-text mb-2">
+                        = {{ formatMoney(payEditor.amount) }}
+                        <template v-if="payEditor.amount < payEditor.row.outstandingAmount">· sau lần này còn {{ formatMoney(payEditor.row.outstandingAmount - payEditor.amount) }}</template>
+                        <template v-else>· nhận đủ, chuyển sang Đã thanh toán</template>
+                    </div>
+                    <div class="row g-2 mb-2">
+                        <div class="col-6">
+                            <label class="form-label small fw-semibold mb-1">Ngày nhận</label>
+                            <input type="date" class="form-control form-control-sm rounded-3" v-model="payEditor.date">
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small fw-semibold mb-1">Hình thức</label>
+                            <select class="form-select form-select-sm rounded-3" v-model="payEditor.method">
+                                <option value="TRANSFER">Chuyển khoản</option>
+                                <option value="CASH">Tiền mặt</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold mb-1">Ghi chú (tùy chọn)</label>
+                        <input type="text" class="form-control form-control-sm rounded-3" v-model="payEditor.note" placeholder="VD: Trung tâm CK đợt 1">
+                    </div>
+                    <div class="d-flex justify-content-end gap-2">
+                        <button type="button" class="btn btn-sm btn-light border rounded-3" @click="payEditor.show = false">Hủy</button>
+                        <button type="button" class="btn btn-sm btn-primary rounded-3 px-3 fw-bold" @click="savePay">Xác nhận đã nhận</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL XÁC NHẬN -->
+    <div v-if="confirmModal.show" class="modal d-block app-modal" tabindex="-1">
+        <div class="modal-dialog modal-dialog-centered modal-sm">
+            <div class="modal-content border-0 rounded-4 shadow-lg">
+                <div class="modal-body p-4 text-center">
+                    <h6 class="fw-bold mb-2">{{ confirmModal.title }}</h6>
+                    <p class="small text-muted mb-3">{{ confirmModal.message }}</p>
+                    <div class="d-flex justify-content-center gap-2">
+                        <button class="btn btn-sm btn-light border rounded-3 px-3" @click="confirmModal.show = false">Hủy</button>
+                        <button class="btn btn-sm btn-danger rounded-3 px-3 fw-bold" @click="runConfirm">Đồng ý</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL TÀI KHOẢN -->
+    <div v-if="accountModal.show" class="modal d-block app-modal" tabindex="-1">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content border-0 rounded-4 shadow-lg">
+                <form class="modal-body p-4" @submit.prevent="saveAccount">
+                    <div class="d-flex align-items-center justify-content-between mb-3">
+                        <h6 class="fw-bold mb-0"><i class="bi bi-person-circle text-primary me-2"></i>Tài khoản của bạn</h6>
+                        <button type="button" class="btn-close" @click="accountModal.show = false"></button>
+                    </div>
+                    <div class="small text-muted mb-3">Tên đăng nhập: <b class="text-dark">@{{ authUser.username }}</b></div>
+
+                    <label class="form-label small fw-semibold mb-1">Tên hiển thị</label>
+                    <input class="form-control form-control-sm rounded-3 mb-3" v-model="accountModal.displayName" maxlength="60">
+
+                    <div class="small fw-bold text-secondary mb-2"><i class="bi bi-key me-1"></i>Đổi mật khẩu <span class="fw-normal">(bỏ trống nếu không đổi)</span></div>
+                    <input type="password" class="form-control form-control-sm rounded-3 mb-2" v-model="accountModal.currentPassword" placeholder="Mật khẩu hiện tại" autocomplete="current-password">
+                    <input type="password" class="form-control form-control-sm rounded-3 mb-2" v-model="accountModal.newPassword" placeholder="Mật khẩu mới (tối thiểu 6 ký tự)" autocomplete="new-password">
+                    <input type="password" class="form-control form-control-sm rounded-3 mb-3" v-model="accountModal.newPassword2" placeholder="Nhập lại mật khẩu mới" autocomplete="new-password">
+
+                    <div v-if="accountModal.error" class="auth-error mb-3"><i class="bi bi-exclamation-circle-fill me-1"></i>{{ accountModal.error }}</div>
+
+                    <div class="d-flex justify-content-end gap-2">
+                        <button type="button" class="btn btn-sm btn-light border rounded-3 px-3" @click="accountModal.show = false">Hủy</button>
+                        <button type="submit" class="btn btn-sm btn-primary rounded-3 px-3 fw-bold" :disabled="accountModal.busy">
+                            <span v-if="accountModal.busy" class="spinner-border spinner-border-sm me-1"></span>Lưu
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+</template>
+<div v-else-if="authChecked" class="auth-screen auth-split">
+    <!-- ===== CHƯA ĐĂNG NHẬP: giới thiệu + đăng nhập / đăng ký ===== -->
+
+    <!-- Cột trái: giới thiệu -->
+    <section class="auth-intro">
+        <div class="auth-brand">
+            <div class="brand-badge"><i class="bi bi-calendar2-week-fill"></i></div>
+            <span>CoachTracker</span>
+        </div>
+
+        <h1 class="auth-hero-title">Lịch dạy &amp; chấm công<br><span>gọn trong một trang</span></h1>
+        <p class="auth-hero-sub">
+            Dành cho huấn luyện viên, giáo viên dạy kèm làm nhiều nơi: xếp lịch cố định theo tuần,
+            tích ca đã dạy mỗi ngày và biết chính xác tháng này mỗi nơi còn nợ bạn bao nhiêu.
+        </p>
+
+        <!-- Hình minh họa: bảng lịch tuần thu nhỏ -->
+        <div class="auth-preview" aria-hidden="true">
+            <div class="ap-head">
+                <span>T2</span><span>T3</span><span>T4</span><span>T5</span><span>T6</span><span class="we">T7</span><span class="we">CN</span>
+            </div>
+            <div class="ap-row">
+                <i class="c1"></i><i></i><i class="c2"></i><i></i><i class="c1"></i><i class="c3"></i><i class="c3"></i>
+            </div>
+            <div class="ap-row">
+                <i class="c2 done"></i><i class="c4 done"></i><i class="c2 done"></i><i class="c4"></i><i class="c2"></i><i class="c1"></i><i></i>
+            </div>
+            <div class="ap-row">
+                <i></i><i class="c3 done"></i><i></i><i class="c3"></i><i class="c4 off"></i><i></i><i class="c2"></i>
+            </div>
+            <div class="ap-foot">
+                <span><b class="dot done"></b>Đã dạy</span>
+                <span><b class="dot"></b>Sắp dạy</span>
+                <span><b class="dot off"></b>Nghỉ</span>
+                <span class="ap-money"><i class="bi bi-wallet2"></i> 7.200.000đ</span>
+            </div>
+        </div>
+
+        <ul class="auth-features">
+            <li>
+                <span class="fi fi-blue"><i class="bi bi-grid-3x3-gap-fill"></i></span>
+                <div><b>Lịch cố định tuần</b><small>Tô ca Sáng / Chiều theo từng Job, báo ngay khi trùng giờ, tra nhanh khung giờ còn trống.</small></div>
+            </li>
+            <li>
+                <span class="fi fi-green"><i class="bi bi-calendar-check-fill"></i></span>
+                <div><b>Chấm công tháng</b><small>Đổ lịch tuần sang tháng một chạm, tích “đã dạy”, báo nghỉ hoặc đổi ca cho thầy khác.</small></div>
+            </li>
+            <li>
+                <span class="fi fi-amber"><i class="bi bi-wallet2"></i></span>
+                <div><b>Chốt công &amp; thu tiền</b><small>Chốt từng Job, theo dõi chờ thanh toán, nhận đủ hay nhận một phần, trả trước hay trả sau.</small></div>
+            </li>
+            <li>
+                <span class="fi fi-purple"><i class="bi bi-phone-fill"></i></span>
+                <div><b>Dùng trên điện thoại</b><small>Giao diện riêng cho màn hình nhỏ, tích công ngay tại sân.</small></div>
+            </li>
+        </ul>
+
+        <div class="auth-chips">
+            <span><i class="bi bi-shield-lock"></i> Dữ liệu riêng từng tài khoản</span>
+            <span><i class="bi bi-cloud-check"></i> Lưu trên MongoDB</span>
+            <span><i class="bi bi-gift"></i> Miễn phí</span>
+        </div>
+    </section>
+
+    <!-- Cột phải: form -->
+    <section class="auth-form-col">
+        <div class="auth-card">
+            <div class="mb-4">
+                <h2 class="h5 fw-extrabold mb-1">{{ authMode === 'register' ? 'Tạo tài khoản mới' : 'Chào mừng trở lại 👋' }}</h2>
+                <div class="small text-muted">
+                    {{ authMode === 'register' ? 'Chỉ mất 30 giây, không cần email.' : 'Đăng nhập để xem lịch dạy và chấm công của bạn.' }}
+                </div>
+            </div>
+
+            <div class="auth-tabs mb-3">
+                <button type="button" :class="{ active: authMode === 'login' }" @click="switchAuthMode('login')">Đăng nhập</button>
+                <button type="button" :class="{ active: authMode === 'register' }" @click="switchAuthMode('register')">Tạo tài khoản</button>
+            </div>
+
+            <form @submit.prevent="submitAuth" novalidate>
+                <label class="form-label small fw-semibold mb-1">Tên đăng nhập</label>
+                <div class="auth-input mb-3">
+                    <i class="bi bi-person"></i>
+                    <input v-model="authForm.username" autocomplete="username" autocapitalize="none" spellcheck="false"
+                           :placeholder="authMode === 'register' ? 'VD: thay.nam (không dấu, không cách)' : 'Tên đăng nhập'">
+                </div>
+
+                <template v-if="authMode === 'register'">
+                    <label class="form-label small fw-semibold mb-1">Tên hiển thị <span class="text-muted fw-normal">(không bắt buộc)</span></label>
+                    <div class="auth-input mb-3">
+                        <i class="bi bi-person-badge"></i>
+                        <input v-model="authForm.displayName" maxlength="60" placeholder="VD: Thầy Nam">
+                    </div>
+                </template>
+
+                <label class="form-label small fw-semibold mb-1">Mật khẩu</label>
+                <div class="auth-input mb-3">
+                    <i class="bi bi-lock"></i>
+                    <input :type="authShowPass ? 'text' : 'password'" v-model="authForm.password"
+                           :autocomplete="authMode === 'register' ? 'new-password' : 'current-password'"
+                           :placeholder="authMode === 'register' ? 'Tối thiểu 6 ký tự' : 'Mật khẩu'">
+                    <button type="button" class="auth-eye" @click="authShowPass = !authShowPass" :title="authShowPass ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'">
+                        <i class="bi" :class="authShowPass ? 'bi-eye-slash' : 'bi-eye'"></i>
+                    </button>
+                </div>
+
+                <template v-if="authMode === 'register'">
+                    <label class="form-label small fw-semibold mb-1">Nhập lại mật khẩu</label>
+                    <div class="auth-input mb-3">
+                        <i class="bi bi-lock-fill"></i>
+                        <input :type="authShowPass ? 'text' : 'password'" v-model="authForm.password2" autocomplete="new-password" placeholder="Nhập lại mật khẩu">
+                    </div>
+                </template>
+
+                <label class="auth-remember mb-3">
+                    <input type="checkbox" v-model="authForm.remember">
+                    <span class="auth-check"><i class="bi bi-check-lg"></i></span>
+                    <span>Ghi nhớ đăng nhập</span>
+                    <span class="auth-remember-hint">{{ authForm.remember ? 'không phải đăng nhập lại' : 'đóng trình duyệt là phải đăng nhập lại' }}</span>
+                </label>
+
+                <div v-if="authError" class="auth-error mb-3"><i class="bi bi-exclamation-circle-fill me-1"></i>{{ authError }}</div>
+
+                <button type="submit" class="btn btn-primary w-100 rounded-3 fw-bold py-2" :disabled="authBusy">
+                    <span v-if="authBusy" class="spinner-border spinner-border-sm me-1"></span>
+                    {{ authMode === 'register' ? 'Tạo tài khoản' : 'Đăng nhập' }}
+                    <i v-if="!authBusy" class="bi bi-arrow-right ms-1"></i>
+                </button>
+            </form>
+
+            <div class="text-center small text-muted mt-3">
+                <template v-if="authMode === 'login'">Chưa có tài khoản? <a href="#" @click.prevent="switchAuthMode('register')">Tạo tài khoản mới</a></template>
+                <template v-else>Đã có tài khoản? <a href="#" @click.prevent="switchAuthMode('login')">Đăng nhập</a></template>
+            </div>
+
+            <div v-if="authMode === 'register'" class="auth-steps">
+                <i class="bi bi-lightbulb text-warning me-1"></i>Sau khi tạo: thêm <b>Job</b> → tô <b>lịch tuần</b> → <b>đổ sang tháng</b> và tích công.
+            </div>
+        </div>
+        <div class="auth-footnote">© {{ new Date().getFullYear() }} CoachTracker · Lịch dạy &amp; chấm công cá nhân</div>
+    </section>
+</div>
+<div v-else class="auth-screen">
+    <!-- Đang kiểm tra đăng nhập -->
+    <div class="spinner-border text-primary"></div>
+</div>
+
+    <!-- TOAST -->
+    <div class="toast-float" v-if="toastText">
+        <div
+            class="alert border-0 shadow-lg rounded-3 px-3 py-2 small fw-semibold mb-0 text-white"
+            :class="toastIsError ? 'alert-danger bg-danger' : 'alert-dark bg-dark'"
+        >
+            <i class="bi me-1" :class="toastIsError ? 'bi-exclamation-triangle-fill' : 'bi-check-circle-fill text-success'"></i> {{ toastText }}
+        </div>
+    </div>
+
+</div>
+
+<!-- Bootstrap 5 JS (cho menu ⋮) -->
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<!-- Vue 3 -->
+<script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+<!-- App -->
+<script src="./js/config.js?v=20261203-22"></script>
+<script src="./js/services/api.js?v=20261203-22"></script>
+<script src="./js/app.js?v=20261203-22"></script>
+</body>
+</html>

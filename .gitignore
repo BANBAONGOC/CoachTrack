@@ -1,0 +1,9 @@
+# Build output .NET
+Backend/bin/
+Backend/obj/
+.vs/
+*.user
+
+# Chứa mật khẩu MongoDB Atlas — không đưa lên git
+Backend/appsettings.Development.json
+jwt-secret.key
