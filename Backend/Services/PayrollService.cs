@@ -198,7 +198,7 @@ public class PayrollService : IPayrollService
         if (running >= closing.Amount)
         {
             row.Stage = "PAID";
-            row.PaidAt = paidAt ?? closing.ClosedAt.ToLocalTime().ToString("yyyy-MM-dd");
+            row.PaidAt = paidAt ?? VnTime.FromUtc(closing.ClosedAt).ToString("yyyy-MM-dd");
         }
         else
         {

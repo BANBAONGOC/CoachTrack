@@ -8,7 +8,7 @@ public static class MonthKeyHelper
     public static string Normalize(string? monthKey)
     {
         if (string.IsNullOrWhiteSpace(monthKey))
-            return DateTime.Now.ToString("yyyy-MM");
+            return VnTime.Now.ToString("yyyy-MM");
 
         if (!DateTime.TryParseExact(monthKey, "yyyy-MM", CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
             throw new ArgumentException($"monthKey '{monthKey}' không hợp lệ, phải có dạng yyyy-MM");

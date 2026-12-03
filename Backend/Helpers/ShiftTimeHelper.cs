@@ -33,7 +33,7 @@ public static class ShiftTimeHelper
     public static bool CanMarkDone(string date, string? displayText, out string reason)
     {
         var end = GetEnd(date, displayText, out var hasTime);
-        if (DateTime.Now >= end)
+        if (VnTime.Now >= end)
         {
             reason = string.Empty;
             return true;
