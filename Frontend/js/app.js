@@ -15,17 +15,26 @@ const WEEK_DAYS = [
 ];
 const DAY_NAMES_UPPER = ['CHỦ NHẬT', 'THỨ HAI', 'THỨ BA', 'THỨ TƯ', 'THỨ NĂM', 'THỨ SÁU', 'THỨ BẢY'];
 
-// Bảng màu gợi ý khi tạo Job
-const PRESET_COLORS = [
-  { bg: '#3B78E7', text: '#FFFFFF' },
-  { bg: '#00C853', text: '#FFFFFF' },
-  { bg: '#B83227', text: '#FFFFFF' },
-  { bg: '#FF9800', text: '#FFFFFF' },
-  { bg: '#4DD0E1', text: '#0F172A' },
-  { bg: '#E040FB', text: '#FFFFFF' },
-  { bg: '#7CB342', text: '#FFFFFF' },
-  { bg: '#6366F1', text: '#FFFFFF' }
+// Bảng màu gợi ý khi tạo Job (24 màu, chữ trắng/đen tự chọn cho dễ đọc)
+const PRESET_COLOR_HEX = [
+  // Xanh dương - xanh lá
+  '#3B78E7', '#1D4ED8', '#0EA5E9', '#4DD0E1', '#14B8A6', '#00C853', '#16A34A', '#7CB342',
+  // Vàng - cam - đỏ
+  '#84CC16', '#EAB308', '#F59E0B', '#FF9800', '#F97316', '#EF4444', '#B83227', '#E11D48',
+  // Hồng - tím - trung tính
+  '#EC4899', '#E040FB', '#A855F7', '#7C3AED', '#6366F1', '#8D6E63', '#64748B', '#334155'
 ];
+
+// Màu chữ dễ đọc trên nền: nền sáng -> chữ tối, nền tối -> chữ trắng
+function contrastText(hex) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex || '');
+  if (!m) return '#FFFFFF';
+  const n = parseInt(m[1], 16);
+  const lum = (0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
+  return lum > 0.66 ? '#0F172A' : '#FFFFFF';
+}
+
+const PRESET_COLORS = PRESET_COLOR_HEX.map(bg => ({ bg, text: contrastText(bg) }));
 
 // "7h-8h30", "16h30-18h", "17:10-18:10" -> { startMins, endMins }
 function parseVietnameseTimeRange(str) {
@@ -153,6 +162,22 @@ const app = createApp({
   },
 
   computed: {
+    // Màu đang được Job khác dùng (để đánh dấu, tránh 2 Job trùng màu)
+    usedColorNames() {
+      const map = {};
+      this.jobs.forEach(j => {
+        if (j.id === this.jobEditor.id || !j.colorHex) return;
+        const k = j.colorHex.toLowerCase();
+        (map[k] || (map[k] = [])).push(j.name);
+      });
+      return map;
+    },
+
+    isCustomJobColor() {
+      const c = (this.jobEditor.color || '').toLowerCase();
+      return !PRESET_COLOR_HEX.some(h => h.toLowerCase() === c);
+    },
+
     jobMap() {
       const map = {};
       this.jobs.forEach(j => { map[j.code] = j; });
@@ -726,6 +751,12 @@ const app = createApp({
       this.mAdd.show = false;
       this.reopenAddAfterJob = true;
       this.openJobModal(null);
+    },
+
+    pickJobColor(hex) {
+      if (!/^#[0-9a-f]{6}$/i.test(hex || '')) return;
+      this.jobEditor.color = hex.toUpperCase();
+      this.jobEditor.textColor = contrastText(hex);
     },
 
     deleteJobItem() {
