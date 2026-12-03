@@ -2180,3 +2180,6 @@ html.auth-lock body {
 @media (max-width: 860px) and (max-height: 720px) {
     .auth-remember-hint { display: none; }
 }
+
+/* Logo CoachTracker trong ô brand-badge */
+.brand-badge .brand-mark { width: 72%; height: 72%; display: block; }
