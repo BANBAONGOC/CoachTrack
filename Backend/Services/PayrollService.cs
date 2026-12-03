@@ -58,7 +58,8 @@ public class PayrollService : IPayrollService
                 DefaultPrice = job.DefaultPrice,
                 DoneCount = done.Count,
                 PlannedCount = jobCells.Count(c => c.Status == "PLANNED"),
-                DoneValue = done.Sum(c => c.Price),
+                // Ca tạo lúc Job chưa có giá (0đ) thì tính theo đơn giá hiện tại của Job
+                DoneValue = done.Sum(c => c.Price > 0 ? c.Price : job.DefaultPrice),
                 ReceivedThisMonth = payments.Where(p => p.JobCode == job.Code).Sum(p => p.Amount)
             };
 

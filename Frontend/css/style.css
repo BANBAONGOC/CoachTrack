@@ -2220,3 +2220,17 @@ html.auth-lock body {
     max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 @media (max-width: 767.98px) { .swatch-grid { gap: 7px; } }
+
+/* Chọn Nhận đủ / Nhận 1 phần */
+.pay-choice { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.pay-choice button {
+    display: flex; flex-direction: column; align-items: center; gap: 2px;
+    padding: 12px 8px; border-radius: 14px; border: 2px solid #e2e8f0; background: #fff; color: #334155;
+}
+.pay-choice button i { font-size: 1.3rem; color: #94a3b8; }
+.pay-choice button span { font-weight: 800; font-size: .92rem; }
+.pay-choice button small { font-size: .74rem; color: #64748b; }
+.pay-choice button:first-child.active { border-color: #16a34a; background: #f0fdf4; }
+.pay-choice button:first-child.active i { color: #16a34a; }
+.pay-choice button:last-child.active { border-color: #2563eb; background: #eff6ff; }
+.pay-choice button:last-child.active i { color: #2563eb; }

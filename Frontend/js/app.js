@@ -134,7 +134,7 @@ const app = createApp({
       payrollShowAll: false,
       paymentEditor: { show: false, id: null, jobCode: '', date: '', amount: 0, method: 'TRANSFER', note: '', sessions: 0 },
       closeEditor: { show: false, row: null, amount: 0, note: '' },
-      payEditor: { show: false, row: null, amount: 0, date: '', method: 'TRANSFER', note: '' },
+      payEditor: { show: false, row: null, mode: '', amount: 0, date: '', method: 'TRANSFER', note: '' },
 
       // Modal
       weeklyEditor: { show: false, day: 2, session: 'SANG', slotIdx: 0, jobCode: '', timeText: '', venue: '' },
@@ -1393,12 +1393,8 @@ const app = createApp({
 
     async saveCloseJob() {
       const e = this.closeEditor;
-      await ApiClient.closeJob({
-        jobCode: e.row.jobCode,
-        monthKey: this.monthKey,
-        amount: Number(e.amount) || 0,
-        note: (e.note || '').trim()
-      });
+      // Số tiền chốt = số buổi đã dạy × đơn giá (Backend tự tính)
+      await ApiClient.closeJob({ jobCode: e.row.jobCode, monthKey: this.monthKey });
       this.closeEditor.show = false;
       await this.refreshPayroll();
       this.notify(`Đã chốt công ${e.row.jobName} — chuyển sang Chờ thanh toán`);
@@ -1435,19 +1431,26 @@ const app = createApp({
     },
 
     openPayModal(row) {
-      this.payEditor = { show: true, row, amount: row.outstandingAmount, date: todayStr(), method: 'TRANSFER', note: '' };
+      this.payEditor = { show: true, row, mode: '', amount: 0, date: todayStr(), method: 'TRANSFER', note: '' };
     },
 
-    setPayPortion(fraction) {
-      const r = this.payEditor.row;
-      const base = fraction === 1 ? r.outstandingAmount : r.closedAmount * fraction;
-      this.payEditor.amount = Math.min(Math.round(base / 1000) * 1000, r.outstandingAmount) || r.outstandingAmount;
+    // Nhận đủ = số tiền còn lại; Nhận 1 phần = tự nhập
+    choosePayMode(mode) {
+      const e = this.payEditor;
+      e.mode = mode;
+      e.amount = mode === 'FULL' ? e.row.outstandingAmount : 0;
+      if (mode === 'PARTIAL') this.$nextTick(() => this.$refs.payAmountInput?.focus());
     },
 
     async savePay() {
       const e = this.payEditor;
+      if (!e.mode) {
+        this.notify('Chọn Nhận đủ hoặc Nhận 1 phần', true);
+        return;
+      }
+      if (e.mode === 'FULL') e.amount = e.row.outstandingAmount;
       if (!(Number(e.amount) > 0)) {
-        this.notify('Số tiền nhận phải lớn hơn 0', true);
+        this.notify('Nhập số tiền đã nhận', true);
         return;
       }
       await ApiClient.confirmPayment(e.row.closingId, {

@@ -410,8 +410,10 @@ public class MonthlyAttendanceService : IMonthlyAttendanceService
             var swappedCount = jobCells.Count(c => c.Status == "SWAPPED");
 
             double doneHours = doneCells.Sum(c => ParseDurationHours(c.DisplayText));
-            decimal actual = doneCells.Sum(c => c.Price);
-            decimal projected = actual + plannedCells.Sum(c => c.Price);
+            // Ca tạo lúc Job chưa có giá (0đ) thì tính theo đơn giá hiện tại của Job
+            decimal PriceOf(MonthlyCell c) => c.Price > 0 ? c.Price : job.DefaultPrice;
+            decimal actual = doneCells.Sum(PriceOf);
+            decimal projected = actual + plannedCells.Sum(PriceOf);
 
             breakdown.Add(new JobPayrollSummaryDto
             {
